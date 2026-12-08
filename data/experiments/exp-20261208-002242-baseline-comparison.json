@@ -1,0 +1,367 @@
+{
+  "id": "exp-20261208-002242-baseline-comparison",
+  "date": "2026-12-08T00:22:42.743616+00:00",
+  "tag": "baseline-comparison",
+  "dataset_version": "ml-latest-d6051477",
+  "synthetic_data": false,
+  "model_version": "cv-20261207235604-aa0031976d",
+  "config_hash": "6651b8e293",
+  "config": {
+    "_comment": "Central, versioned configuration for every CINEVERSE model. Changing a value here and re-running `python -m cineverse_ml.cli train` produces a new model version. See LEARNING_GUIDE.md chapter I.",
+    "model_version_prefix": "cv",
+    "random_seed": 42,
+    "popularity": {
+      "_comment": "Bayesian weighted rating: WR = (v/(v+m))*R + (m/(v+m))*C. m is the quantile of rating counts used as the prior strength.",
+      "min_votes_quantile": 0.8,
+      "min_votes_floor": 5
+    },
+    "content_similarity": {
+      "_comment": "Weights are renormalised per pair over the components that are available for BOTH movies, so a movie with no plot is not penalised for lacking one.",
+      "weights": {
+        "genome": 0.3,
+        "genre": 0.15,
+        "tags": 0.1,
+        "plot": 0.1,
+        "dna": 0.1,
+        "semantic": 0.15,
+        "people": 0.1
+      },
+      "top_k_neighbors": 30,
+      "block_size": 1024
+    },
+    "text": {
+      "tfidf_max_features": 20000,
+      "tfidf_min_df": 2,
+      "tfidf_ngram_max": 2,
+      "lsa_components": 128
+    },
+    "embedding": {
+      "_comment": "backend = 'lsa' (TF-IDF + TruncatedSVD, always available) or 'sentence-transformers' (needs the package and the model downloaded locally).",
+      "backend": "lsa",
+      "sentence_transformer_model": "sentence-transformers/all-MiniLM-L6-v2"
+    },
+    "item_knn": {
+      "neighbors": 50,
+      "shrinkage": 10.0,
+      "min_common_users": 2
+    },
+    "user_knn": {
+      "neighbors": 40,
+      "shrinkage": 10.0
+    },
+    "als": {
+      "_comment": "Implicit-feedback ALS (Hu, Koren, Volinsky 2008). confidence = 1 + alpha * max(rating - offset, 0).",
+      "factors": 48,
+      "regularization": 0.08,
+      "alpha": 15.0,
+      "rating_offset": 2.5,
+      "iterations": 12
+    },
+    "ncf": {
+      "embedding_dim": 32,
+      "mlp_layers": [
+        64,
+        32,
+        16
+      ],
+      "dropout": 0.2,
+      "weight_decay": 1e-05,
+      "learning_rate": 0.002,
+      "batch_size": 1024,
+      "negatives_per_positive": 4,
+      "max_epochs": 15,
+      "early_stopping_patience": 3,
+      "positive_threshold": 4.0
+    },
+    "hybrid": {
+      "_comment": "Final score = sum_i w_i * normalised_signal_i. CF weight ramps up with the user's rating count n via n/(n+cf_ramp_tau).",
+      "weights": {
+        "content": 0.35,
+        "item_cf": 0.25,
+        "als": 0.25,
+        "popularity": 0.1,
+        "preference": 0.05
+      },
+      "cf_ramp_tau": 8,
+      "mmr_lambda": 0.82,
+      "candidate_pool": 400,
+      "like_threshold": 4.0
+    },
+    "search": {
+      "weights": {
+        "semantic": 0.3,
+        "lexical": 0.2,
+        "genre": 0.15,
+        "dna": 0.2,
+        "reference": 0.3,
+        "quality": 0.15,
+        "personal": 0.1
+      },
+      "refinement_strength": 0.35,
+      "candidate_pool": 600
+    },
+    "dna": {
+      "_comment": "Movie DNA dimensions are learned from community tags. Movies with tag evidence get an 'observed' score; others get a logistic-regression estimate flagged as 'estimated'.",
+      "min_tag_evidence": 1,
+      "classifier_C": 1.0,
+      "min_positive_examples": 15
+    },
+    "clustering": {
+      "k_min": 6,
+      "k_max": 16,
+      "pca_components": 20,
+      "min_ratings_for_clustering": 5
+    },
+    "evaluation": {
+      "k": 10,
+      "split": "global_temporal",
+      "test_fraction": 0.2,
+      "relevance_threshold": 4.0,
+      "min_train_ratings": 5,
+      "max_eval_users": 1500,
+      "population_users": 20000,
+      "_comment": "population_users: reproducible user sample every model in an experiment is trained on (smaller than serving for speed)."
+    },
+    "catalog": {
+      "_comment": "Movies with fewer ratings than this are excluded from the modelled catalogue (they lack enough signal for reliable similarity, DNA or quality estimates). Documented in README > Known limitations.",
+      "min_ratings": 20
+    },
+    "training": {
+      "_comment": "Collaborative models are trained on a reproducible random sample of active users to fit a 2-core / 8 GB machine. Set max_users to null to use everyone.",
+      "max_users": 60000,
+      "min_user_ratings": 10
+    }
+  },
+  "split": {
+    "cutoff_timestamp": 1530642408,
+    "cutoff_date": "2018-07-03",
+    "split": "global_temporal",
+    "test_fraction": 0.2,
+    "train_ratings": 1878613,
+    "test_ratings": 469654
+  },
+  "population_users": 20000,
+  "eval_users": 547,
+  "catalog_size": 6810,
+  "k": 10,
+  "relevance_threshold": 4.0,
+  "models": [
+    "popularity",
+    "content",
+    "semantic",
+    "item_cf",
+    "user_cf",
+    "als",
+    "hybrid",
+    "hybrid_no_mmr",
+    "ncf"
+  ],
+  "results": {
+    "popularity": {
+      "precision@10": 0.09872,
+      "recall@10": 0.03991,
+      "ndcg@10": 0.10786,
+      "map@10": 0.0551,
+      "catalog_coverage": 0.01483,
+      "intra_list_diversity": 0.57686,
+      "novelty_bits": 9.53038,
+      "serendipity": 0.0,
+      "ms_per_user": 0.08
+    },
+    "content": {
+      "precision@10": 0.13016,
+      "recall@10": 0.05129,
+      "ndcg@10": 0.14761,
+      "map@10": 0.08108,
+      "catalog_coverage": 0.14581,
+      "intra_list_diversity": 0.55625,
+      "novelty_bits": 11.5714,
+      "serendipity": 0.10932,
+      "ms_per_user": 141.88
+    },
+    "semantic": {
+      "precision@10": 0.13729,
+      "recall@10": 0.05713,
+      "ndcg@10": 0.15702,
+      "map@10": 0.08551,
+      "catalog_coverage": 0.09266,
+      "intra_list_diversity": 0.49995,
+      "novelty_bits": 10.60522,
+      "serendipity": 0.10786,
+      "ms_per_user": 0.47
+    },
+    "item_cf": {
+      "precision@10": 0.14698,
+      "recall@10": 0.0634,
+      "ndcg@10": 0.16866,
+      "map@10": 0.10052,
+      "catalog_coverage": 0.13891,
+      "intra_list_diversity": 0.65588,
+      "novelty_bits": 10.75438,
+      "serendipity": 0.11773,
+      "ms_per_user": 3.89
+    },
+    "user_cf": {
+      "precision@10": 0.13473,
+      "recall@10": 0.05981,
+      "ndcg@10": 0.15501,
+      "map@10": 0.08732,
+      "catalog_coverage": 0.08957,
+      "intra_list_diversity": 0.63657,
+      "novelty_bits": 10.02687,
+      "serendipity": 0.08318,
+      "ms_per_user": 20.71
+    },
+    "als": {
+      "precision@10": 0.15667,
+      "recall@10": 0.0677,
+      "ndcg@10": 0.1783,
+      "map@10": 0.10288,
+      "catalog_coverage": 0.16872,
+      "intra_list_diversity": 0.69615,
+      "novelty_bits": 10.46233,
+      "serendipity": 0.13346,
+      "ms_per_user": 0.19
+    },
+    "hybrid": {
+      "precision@10": 0.17898,
+      "recall@10": 0.0735,
+      "ndcg@10": 0.20111,
+      "map@10": 0.11948,
+      "catalog_coverage": 0.14214,
+      "intra_list_diversity": 0.67646,
+      "novelty_bits": 10.56958,
+      "serendipity": 0.14351,
+      "ms_per_user": 145.78
+    },
+    "hybrid_no_mmr": {
+      "precision@10": 0.18172,
+      "recall@10": 0.07286,
+      "ndcg@10": 0.20486,
+      "map@10": 0.12478,
+      "catalog_coverage": 0.12687,
+      "intra_list_diversity": 0.59205,
+      "novelty_bits": 10.40688,
+      "serendipity": 0.14241,
+      "ms_per_user": 145.91
+    },
+    "ncf": {
+      "precision@10": 0.09415,
+      "recall@10": 0.03324,
+      "ndcg@10": 0.10208,
+      "map@10": 0.05333,
+      "catalog_coverage": 0.04905,
+      "intra_list_diversity": 0.58712,
+      "novelty_bits": 8.9649,
+      "serendipity": 0.05832,
+      "ms_per_user": 5.41
+    }
+  },
+  "ncf_training": {
+    "history": [
+      {
+        "epoch": 1,
+        "train_bce": 0.34734,
+        "val_ndcg@10": 0.32051,
+        "seconds": 79.4
+      },
+      {
+        "epoch": 2,
+        "train_bce": 0.32604,
+        "val_ndcg@10": 0.3547,
+        "seconds": 100.0
+      },
+      {
+        "epoch": 3,
+        "train_bce": 0.29089,
+        "val_ndcg@10": 0.38397,
+        "seconds": 85.9
+      },
+      {
+        "epoch": 4,
+        "train_bce": 0.28058,
+        "val_ndcg@10": 0.3838,
+        "seconds": 109.9
+      },
+      {
+        "epoch": 5,
+        "train_bce": 0.27657,
+        "val_ndcg@10": 0.39388,
+        "seconds": 75.2
+      },
+      {
+        "epoch": 6,
+        "train_bce": 0.27294,
+        "val_ndcg@10": 0.39638,
+        "seconds": 78.9
+      },
+      {
+        "epoch": 7,
+        "train_bce": 0.26937,
+        "val_ndcg@10": 0.40777,
+        "seconds": 69.4
+      },
+      {
+        "epoch": 8,
+        "train_bce": 0.2667,
+        "val_ndcg@10": 0.4056,
+        "seconds": 70.0
+      },
+      {
+        "epoch": 9,
+        "train_bce": 0.26511,
+        "val_ndcg@10": 0.41034,
+        "seconds": 72.8
+      },
+      {
+        "epoch": 10,
+        "train_bce": 0.26342,
+        "val_ndcg@10": 0.41173,
+        "seconds": 74.6
+      },
+      {
+        "epoch": 11,
+        "train_bce": 0.26155,
+        "val_ndcg@10": 0.41477,
+        "seconds": 90.6
+      },
+      {
+        "epoch": 12,
+        "train_bce": 0.26017,
+        "val_ndcg@10": 0.4204,
+        "seconds": 133.9
+      },
+      {
+        "epoch": 13,
+        "train_bce": 0.25944,
+        "val_ndcg@10": 0.41999,
+        "seconds": 108.2
+      },
+      {
+        "epoch": 14,
+        "train_bce": 0.2586,
+        "val_ndcg@10": 0.41686,
+        "seconds": 96.2
+      },
+      {
+        "epoch": 15,
+        "train_bce": 0.25771,
+        "val_ndcg@10": 0.4226,
+        "seconds": 93.0
+      }
+    ],
+    "best_epoch": 15,
+    "seconds": 1342.0
+  },
+  "environment": {
+    "python": "3.13.18",
+    "machine": "x86_64"
+  },
+  "runtime_seconds": 1650.4,
+  "limitations": [
+    "Offline metrics only measure agreement with what users happened to rate later, not satisfaction.",
+    "Unrated items are treated as irrelevant, so precision is a lower bound.",
+    "MovieLens users self-select what to rate (popularity bias in the test set favours popular items).",
+    "The tag genome is a static snapshot and may leak post-cut-off information into content features."
+  ]
+}

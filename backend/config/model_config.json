@@ -1,0 +1,126 @@
+{
+  "_comment": "Central, versioned configuration for every CINEVERSE model. Changing a value here and re-running `python -m cineverse_ml.cli train` produces a new model version. See LEARNING_GUIDE.md chapter I.",
+  "model_version_prefix": "cv",
+  "random_seed": 42,
+  "popularity": {
+    "_comment": "Bayesian weighted rating: WR = (v/(v+m))*R + (m/(v+m))*C. m is the quantile of rating counts used as the prior strength.",
+    "min_votes_quantile": 0.8,
+    "min_votes_floor": 5
+  },
+  "content_similarity": {
+    "_comment": "Weights are renormalised per pair over the components that are available for BOTH movies, so a movie with no plot is not penalised for lacking one.",
+    "weights": {
+      "genome": 0.3,
+      "genre": 0.15,
+      "tags": 0.1,
+      "plot": 0.1,
+      "dna": 0.1,
+      "semantic": 0.15,
+      "people": 0.1
+    },
+    "top_k_neighbors": 30,
+    "block_size": 1024
+  },
+  "text": {
+    "tfidf_max_features": 20000,
+    "tfidf_min_df": 2,
+    "tfidf_ngram_max": 2,
+    "lsa_components": 128
+  },
+  "embedding": {
+    "_comment": "backend = 'lsa' (TF-IDF + TruncatedSVD, always available) or 'sentence-transformers' (needs the package and the model downloaded locally).",
+    "backend": "lsa",
+    "sentence_transformer_model": "sentence-transformers/all-MiniLM-L6-v2"
+  },
+  "item_knn": {
+    "neighbors": 50,
+    "shrinkage": 10.0,
+    "min_common_users": 2
+  },
+  "user_knn": {
+    "neighbors": 40,
+    "shrinkage": 10.0
+  },
+  "als": {
+    "_comment": "Implicit-feedback ALS (Hu, Koren, Volinsky 2008). confidence = 1 + alpha * max(rating - offset, 0).",
+    "factors": 48,
+    "regularization": 0.08,
+    "alpha": 15.0,
+    "rating_offset": 2.5,
+    "iterations": 12
+  },
+  "ncf": {
+    "embedding_dim": 32,
+    "mlp_layers": [
+      64,
+      32,
+      16
+    ],
+    "dropout": 0.2,
+    "weight_decay": 1e-05,
+    "learning_rate": 0.002,
+    "batch_size": 1024,
+    "negatives_per_positive": 4,
+    "max_epochs": 15,
+    "early_stopping_patience": 3,
+    "positive_threshold": 4.0
+  },
+  "hybrid": {
+    "_comment": "Final score = sum_i w_i * normalised_signal_i. CF weight ramps up with the user's rating count n via n/(n+cf_ramp_tau).",
+    "weights": {
+      "content": 0.35,
+      "item_cf": 0.25,
+      "als": 0.25,
+      "popularity": 0.1,
+      "preference": 0.05
+    },
+    "cf_ramp_tau": 8,
+    "mmr_lambda": 0.82,
+    "candidate_pool": 400,
+    "like_threshold": 4.0
+  },
+  "search": {
+    "weights": {
+      "semantic": 0.3,
+      "lexical": 0.2,
+      "genre": 0.15,
+      "dna": 0.2,
+      "reference": 0.3,
+      "quality": 0.15,
+      "personal": 0.1
+    },
+    "refinement_strength": 0.35,
+    "candidate_pool": 600
+  },
+  "dna": {
+    "_comment": "Movie DNA dimensions are learned from community tags. Movies with tag evidence get an 'observed' score; others get a logistic-regression estimate flagged as 'estimated'.",
+    "min_tag_evidence": 1,
+    "classifier_C": 1.0,
+    "min_positive_examples": 15
+  },
+  "clustering": {
+    "k_min": 6,
+    "k_max": 16,
+    "pca_components": 20,
+    "min_ratings_for_clustering": 5
+  },
+  "evaluation": {
+    "k": 10,
+    "split": "global_temporal",
+    "test_fraction": 0.2,
+    "relevance_threshold": 4.0,
+    "min_train_ratings": 5,
+    "max_eval_users": 1500,
+    "population_users": 20000,
+    "_comment": "population_users: reproducible user sample every model in an experiment is trained on (smaller than serving for speed)."
+  },
+  "catalog": {
+    "_comment": "Movies with fewer ratings than this are excluded from the modelled catalogue (they lack enough signal for reliable similarity, DNA or quality estimates). Documented in README > Known limitations.",
+    "min_ratings": 20
+  },
+  "training": {
+    "_comment": "Collaborative models are trained on a reproducible random sample of active users to fit a 2-core / 8 GB machine. Set max_users to null to use everyone.",
+    "max_users": 60000,
+    "min_user_ratings": 10
+  }
+}

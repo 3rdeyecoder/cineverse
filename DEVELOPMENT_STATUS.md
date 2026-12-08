@@ -1,0 +1,72 @@
+# Development status
+
+_Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB not yet fetched._
+
+## Stage summary
+
+| Stage | Status | Notes |
+|---|---|---|
+| 1 Architecture & design system | ✅ Done | Tokens in `tailwind.config.js` (brief palette), Space Grotesk + Inter, DNA-spectrum signature element |
+| 2 Frontend & navigation | ✅ Done | 7 sections + Research Lab, detail page, auth pages; desktop rail and mobile tab bar |
+| 3 Backend & database | ✅ Done | FastAPI, 18 tables, 2 Alembic migrations, auth, rate limiting, logging, health checks |
+| 4 Data ingestion | ✅ Done (MovieLens) / ⏳ Ready (TMDB) | TMDB client is implemented and unit-safe; it needs your token on a machine that can reach TMDB |
+| 5 Statistics & feature engineering | ✅ Done | Bayesian ratings, 7 feature views, missing-value strategy |
+| 6 Content-based engine | ✅ Done | Weighted multi-view similarity, explanations |
+| 7 Collaborative filtering | ✅ Done | Item-kNN, user-kNN, implicit ALS with fold-in |
+| 8 Hybrid recommendations | ✅ Done | Cold-start modes, MMR, evidence-based explanations |
+| 9 NLP & semantic discovery | ✅ Done | Parser, LSA embeddings, refinements; sentence-transformers optional |
+| 10 Movie DNA & clustering | ✅ Done | Genome-grounded traits + classifiers, K-means vs Ward, graph explorer |
+| 11 Personalisation & analytics | ✅ Done | Insights with data-sufficiency rules, export/delete |
+| 12 Advanced ML | ✅ Done | NeuMF trained and evaluated; not served (did not beat baselines) |
+| 13 Testing & optimisation | ✅ Done | 49 backend, 9 component, 1 e2e journey (desktop + mobile) |
+| 14 Deployment & documentation | ✅ Done | Docker Compose, env templates, README, Learning Guide, docs/ |
+
+## Completed features
+- Natural-language discovery with interpretation, negation, reference titles, eras, hidden gems and 8 working refinements
+- 10 rule-based collections; hero rotation
+- Movie detail with DNA provenance, tags, similar films with reasons, personalised "Why You Might Like This Movie", and all interactions (rate, like, dislike, watchlist, watched, favourite, not interested)
+- Movie DNA graph (zoom, pan, select, centre, genre/decade filters, threshold, edge explanations), families with metrics, PCA map, trait model cards
+- Hybrid / content / collaborative / popular recommendations with breakdowns; onboarding for cold start
+- Insights: DNA radar, genres, distribution, decades, heatmap, timeline, runtime, directors, families, history
+- Research Lab with recorded experiment, NCF curves, serving model card
+- Auth: Argon2id, JWT access tokens in memory, rotating HttpOnly refresh cookies with reuse detection, reset flow, change password, export, delete
+
+## In progress / outstanding
+- **TMDB enrichment run**: blocked here by network policy; run `enrich-tmdb` locally with your token. After that, plots, posters, cast, runtime and directors flow through automatically.
+- Email delivery for password reset (needs an email provider choice and credentials).
+- Feeding CINEVERSE users' ratings back into scheduled retraining.
+- Redis-backed rate limiting/caching for multi-replica deployments.
+- Optional UMAP map; optional sentence-transformer embeddings (needs local model download).
+
+## Known bugs / rough edges
+- The ranked lists and family descriptions use MovieLens's own title formatting for alternative titles, e.g. "Amelie (Fabuleux destin d'Amélie Poulain, Le)". Leading articles are restored only for the main title.
+- The graph explorer at 300 nodes is smooth on desktop but can be heavy on older phones.
+- Vite warns that the chart chunk is > 400 kB (code-split already; acceptable).
+
+## Test results (latest run)
+- `pytest`: **49 passed** (ML 22, API 27) against PostgreSQL 16, ~26 s
+- `vitest`: **9 passed**
+- Playwright `journey.spec.ts`: **2 passed** (desktop 1440×900 and Pixel 7) against the real ml-latest stack
+- Frontend type-check (`tsc -b`) and production build: clean
+
+## Technical decisions
+| Decision | Why |
+|---|---|
+| Ship `ml-latest` (33.8M ratings) instead of `ml-latest-small` | You supplied it; it includes the tag genome, which makes DNA far more reliable |
+| Catalogue = films with ≥ 20 ratings | Below that, averages, neighbours and DNA are noise |
+| Train CF on a 60k-user sample | Fits an 8 GB machine; configurable |
+| Implicit ALS from stars instead of explicit-rating MF | Top-N ranking objective; handles "rated low" as negative confidence |
+| Custom numpy ALS rather than the `implicit` library | Transparent for study; fold-in for new users; no compiled dependency |
+| LSA as default embedding | Reproducible and offline; transformer model download was blocked in the build environment |
+| DNA = lexicon over tags/genome + classifier estimates with provenance | Subjective traits must be grounded in what viewers wrote, never assigned by hand |
+| `tmdb_id` not unique | MovieLens maps some movieIds to the same TMDB id (found during the real-data load; migration 0002) |
+| Access token in memory, refresh token HttpOnly cookie | Limits XSS token theft; rotation + reuse detection limits replay |
+| NCF not served | It underperformed popularity on the temporal split |
+| Procedural DNA art instead of posters when TMDB is absent | Never fabricate posters |
+
+## Run log
+- 2026-12-07 23:53 UTC: first real-data model `cv-20261207235322-d96c03caa1`
+- 2026-12-08 00:22 UTC: experiment `exp-20261208-002242-baseline-comparison` (9 models, 27.5 min incl. NCF)
+- 2026-12-08: title-cleaning fix ("X, The (alt)" → "The X (alt)"), re-ingest and retrain → serving model `cv-20261208003112-6651b8e293`
+- 2026-12-08: E2E found two real session bugs, both fixed: (1) a refresh response lost to a page navigation made the next refresh look like token theft → 30 s rotation grace window (migration 0003); (2) `/auth/refresh` shared the 10/min login rate limit → own bucket
+- 2026-12-08: screenshot review fixes: hero art positioning, "emotionally intense" parsed as emotional (not suspense), compact thumbnails, radar scaling, "top 0%" wording

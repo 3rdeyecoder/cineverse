@@ -1,0 +1,152 @@
+import clsx from 'clsx'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Bookmark, EyeOff, Compass, RefreshCw } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { DnaStrip } from '../components/dna'
+import { MovieCard, Poster, ScoreBreakdown } from '../components/movies'
+import { EmptyState, ErrorNote, Segmented, Skeleton, StarRating, useToast } from '../components/ui'
+import { RequireAuth } from '../components/RequireAuth'
+import { api } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { useMovieActions, useOnboarding, useRecommendations } from '../lib/queries'
+import type { MovieCard as Movie, Recommendation, RecResponse } from '../lib/types'
+
+const GENRES = ['Action', 'Adventure', 'Animation', 'Children', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Fantasy',
+  'Film-Noir', 'Horror', 'Musical', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western']
+
+const MODE_COPY: Record<RecResponse['mode'], string> = {
+  cold_start_popular: "You haven't rated anything yet, so these are the catalogue's best-rated films. Rate a few below and this page becomes yours.",
+  cold_start_genres: 'Based on your favourite genres and community ratings. Rate a few films to unlock personal recommendations.',
+  warming_up: 'Early recommendations from your first ratings. Collaborative signals strengthen with every rating you add.',
+  personalized: 'Built from your ratings, likes and favourite genres, blended across four models and diversified so the list is not ten versions of the same film.',
+}
+
+export default function ForYou() {
+  return <RequireAuth reason="Sign in to get recommendations built from your own ratings."><ForYouInner /></RequireAuth>
+}
+
+function ForYouInner() {
+  const { user } = useAuth()
+  const [strategy, setStrategy] = useState('hybrid')
+  const { data, isLoading, error, refetch, isFetching } = useRecommendations(strategy)
+  const needsOnboarding = (user?.stats.ratings ?? 0) < 5 && !user?.preferences.onboarding_complete
+  return (
+    <div className="space-y-10">
+      <header className="flex flex-wrap items-end justify-between gap-6">
+        <div className="max-w-2xl">
+          <h1 className="font-display text-display-lg font-bold">For You</h1>
+          <p className="mt-3 text-fg-muted">{data ? MODE_COPY[data.mode] : 'Finding films for you…'}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Segmented label="Recommendation method" value={strategy} onChange={setStrategy} options={[
+            { value: 'hybrid', label: 'Blended' }, { value: 'content', label: 'Similar content' },
+            { value: 'collaborative', label: 'Similar viewers' }, { value: 'popular', label: 'Popular' }]} />
+          <button className="btn-quiet p-2.5" aria-label="Refresh recommendations" onClick={() => refetch()}>
+            <RefreshCw className={clsx('h-4 w-4', isFetching && 'animate-spin')} />
+          </button>
+        </div>
+      </header>
+
+      {needsOnboarding && <Onboarding />}
+
+      {error && <ErrorNote error={error} retry={refetch} />}
+      {isLoading ? <ListSkeleton /> : data && (
+        data.items.length ? (
+          <>
+            <p className="text-xs text-fg-faint">Signal weights for you right now: {Object.entries(data.weights).map(([k, v]) => `${label(k)} ${Math.round(v * 100)}%`).join(', ')}. Model {data.model_version}.</p>
+            <ol className="grid gap-4 lg:grid-cols-2">
+              {data.items.map((r, k) => <RecRow key={r.id} r={r} rank={k + 1} />)}
+            </ol>
+          </>
+        ) : <EmptyState icon={<Compass className="h-6 w-6" />} title="You've seen everything we'd suggest here"
+            body="Try a different method above, or clear some 'Not interested' choices from your profile." />
+      )}
+    </div>
+  )
+}
+
+const label = (k: string) => ({ content: 'content', item_cf: 'similar viewers', als: 'taste pattern', popularity: 'community rating', preference: 'your genres' }[k] ?? k)
+
+function RecRow({ r, rank }: { r: Recommendation; rank: number }) {
+  const { toggle, watchlist } = useMovieActions(r.id)
+  const toast = useToast()
+  const [hidden, setHidden] = useState(false)
+  if (hidden) return null
+  return (
+    <li className="panel flex gap-4 p-4">
+      <span className="w-6 shrink-0 pt-1 text-right font-display text-lg font-semibold tabular-nums text-fg-faint">{rank}</span>
+      <Link to={`/movie/${r.id}`} className="shrink-0"><Poster m={r} compact className="aspect-[2/3] w-24 rounded-lg sm:w-28" /></Link>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Link to={`/movie/${r.id}`} className="block truncate font-display text-lg font-semibold hover:text-lilac">{r.title}</Link>
+            <p className="meta">{[r.year, r.genres.slice(0, 3).join(', ')].filter(Boolean).join(', ')}</p>
+          </div>
+          <DnaStrip scores={r.dna_scores} className="shrink-0" />
+        </div>
+        {r.discovery && <span className="inline-block rounded-md bg-sky/10 px-2 py-0.5 text-xs text-sky">Outside your usual genres</span>}
+        <ul className="space-y-1 text-sm text-fg/85">{r.reasons.slice(0, 2).map((x) => <li key={x.text}>{x.text}</li>)}</ul>
+        <ScoreBreakdown breakdown={r.breakdown} />
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => watchlist.mutate(true, { onSuccess: () => { toast('ok', `${r.title} added to your watchlist`); setHidden(true) } })}>
+            <Bookmark className="h-3.5 w-3.5" /> Save for later</button>
+          <button className="btn-quiet py-1.5 text-xs" onClick={() => toggle.mutate({ kind: 'not_interested', on: true }, { onSuccess: () => { toast('ok', "Got it. We won't suggest it again."); setHidden(true) } })}>
+            <EyeOff className="h-3.5 w-3.5" /> Not interested</button>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function Onboarding() {
+  const { user, setUser } = useAuth()
+  const qc = useQueryClient()
+  const [genres, setGenres] = useState<string[]>(user?.preferences.favorite_genres ?? [])
+  const { data, isLoading } = useOnboarding(genres)
+  const toast = useToast()
+  const saveGenres = async (next: string[]) => {
+    setGenres(next)
+    const me = await api<typeof user>('/users/me/preferences', { method: 'PUT', json: { favorite_genres: next, discovery_level: user?.preferences.discovery_level ?? 0.5 } })
+    if (me) setUser(me)
+    qc.invalidateQueries({ queryKey: ['recs'] })
+  }
+  return (
+    <section className="rounded-3xl border border-violet/30 bg-gradient-to-br from-violet/10 via-ink-900 to-ink-900 p-6 sm:p-8">
+      <h2 className="font-display text-2xl font-semibold">Teach CINEVERSE your taste</h2>
+      <p className="mt-2 max-w-2xl text-fg-muted">Pick genres you enjoy, then rate any films you've seen. Five ratings are enough for the first personal recommendations.</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {GENRES.map((g) => (
+          <button key={g} aria-pressed={genres.includes(g)} className={clsx('chip', genres.includes(g) && 'chip-on')}
+            onClick={() => saveGenres(genres.includes(g) ? genres.filter((x) => x !== g) : [...genres, g]).catch((e) => toast('error', e.message))}>{g}</button>
+        ))}
+      </div>
+      <p className="mt-6 text-sm text-fg-muted">You've rated {user?.stats.ratings ?? 0} of 5.</p>
+      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+        {isLoading ? Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3]" />)
+          : data?.items.slice(0, 18).map((m) => <QuickRate key={m.id} m={m} />)}
+      </div>
+    </section>
+  )
+}
+
+function QuickRate({ m }: { m: Movie }) {
+  const [v, setV] = useState<number | null>(null)
+  const { rate } = useMovieActions(m.id)
+  const { user, setUser } = useAuth()
+  return (
+    <MovieCard m={m} footer={
+      <div className="mt-2">
+        <StarRating size={18} value={v} disabled={rate.isPending} onChange={(x) => {
+          setV(x)
+          rate.mutate(x, { onSuccess: async () => { if (user) setUser(await api('/users/me')) } })
+        }} />
+      </div>} />
+  )
+}
+
+function ListSkeleton() {
+  return <div className="grid gap-4 lg:grid-cols-2" role="status" aria-label="Loading recommendations">
+    {Array.from({ length: 6 }).map((_, i) => <div key={i} className="panel flex gap-4 p-4"><Skeleton className="h-40 w-28" /><div className="flex-1 space-y-2"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-3 w-1/3" /><Skeleton className="h-3 w-full" /></div></div>)}
+  </div>
+}

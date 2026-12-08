@@ -1,0 +1,57 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/space-grotesk';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root { color-scheme: dark; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-ink-950 font-sans text-[15px] leading-relaxed text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1, h2, h3 { @apply font-display; }
+  ::selection { background: rgba(139, 92, 246, 0.45); }
+  :focus-visible { outline: 2px solid #38BDF8; outline-offset: 2px; border-radius: 6px; }
+  * { scrollbar-width: thin; scrollbar-color: #3A3E4E transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-pill px-5 py-2.5 text-sm font-medium transition
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply btn bg-violet text-white hover:bg-violet-soft active:bg-violet-deep; }
+  .btn-ghost { @apply btn border border-ink-700 text-fg hover:border-ink-600 hover:bg-ink-800; }
+  .btn-quiet { @apply btn px-3 text-fg-muted hover:bg-ink-800 hover:text-fg; }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-pill border border-ink-700 px-3 py-1 text-xs text-fg-muted
+      transition hover:border-ink-600 hover:text-fg;
+  }
+  .chip-on { @apply border-violet/70 bg-violet/15 text-lilac; }
+  .field {
+    @apply w-full rounded-xl border border-ink-700 bg-ink-900 px-4 py-3 text-fg placeholder:text-fg-faint
+      focus:border-violet focus:outline-none focus:ring-2 focus:ring-violet/30;
+  }
+  .panel { @apply rounded-card border border-ink-700/70 bg-ink-900; }
+  .meta { @apply text-xs text-fg-muted; }
+  .section-title { @apply font-display text-display-md text-fg; }
+  .link { @apply text-sky underline-offset-4 hover:underline; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+.grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}

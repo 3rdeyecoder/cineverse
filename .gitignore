@@ -1,0 +1,22 @@
+# secrets
+.env
+backend/.env
+*.pem
+# data and models (large, licensed separately)
+data/raw/
+data/processed/
+data/artifacts/
+!data/.gitkeep
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+# node
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+.DS_Store

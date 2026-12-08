@@ -1,0 +1,4 @@
+# Optional: neural collaborative filtering and transformer embeddings (offline research only).
+-r requirements.txt
+torch==2.15.0
+# sentence-transformers   # uncomment, then set "embedding.backend": "sentence-transformers" in config/model_config.json
