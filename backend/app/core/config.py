@@ -3,9 +3,10 @@ never from code.  See backend/.env.example."""
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Annotated
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -20,7 +21,8 @@ class Settings(BaseSettings):
     password_reset_minutes: int = 30
     cookie_secure: bool = False
     cookie_domain: str | None = None
-    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # comma-separated in .env (CORS_ORIGINS=http://a,http://b); a JSON list also works
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     frontend_url: str = "http://localhost:5173"
     model_dir: str | None = None          # defaults to data/artifacts/CURRENT
     tmdb_image_base: str = "https://image.tmdb.org/t/p"
@@ -33,7 +35,11 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split(cls, v):
-        if isinstance(v, str) and not v.startswith("["):
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("["):
+                import json
+                return json.loads(v)
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
 

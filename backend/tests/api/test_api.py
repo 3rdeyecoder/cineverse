@@ -326,3 +326,17 @@ def test_database_constraints(database):
         with pytest.raises(IntegrityError):
             db.execute(text("insert into users (email, password_hash) values ('dup@x.io','h'), ('DUP@x.io','h')"))
         db.rollback()
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("http://localhost:5173", ["http://localhost:5173"]),
+    ("http://a.com, http://b.com", ["http://a.com", "http://b.com"]),
+    ('["http://a.com"]', ["http://a.com"]),
+])
+def test_cors_origins_env_formats(monkeypatch, tmp_path, raw, expected):
+    """Regression: CORS_ORIGINS copied from .env.example must parse."""
+    from app.core.config import Settings
+    env = tmp_path / ".env"
+    env.write_text(f"CORS_ORIGINS={raw}\n")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert Settings(_env_file=env).cors_origins == expected

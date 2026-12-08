@@ -175,6 +175,13 @@ You will see four operations everywhere:
 
 **Alternatives.** Gradient boosting, a multi-label neural network, label propagation over the similarity graph.
 
+**Case study: when a classifier should *not* be used (`dna/themes.py`).** Themes such as *Black cinema* use the same idea, but the classifier failed in instructive ways, found while debugging the search "black film 90s old comedy":
+1. At a 0.5 threshold it labelled *Billy Madison* and *Tommy Boy* as Black cinema: it had learned "90s comedy audience", not the theme. Fix: choose the threshold from cross-validated **precision** (≥ 85 %), not accuracy; for Black cinema no threshold reached it, so the model refuses to guess.
+2. For themes that did pass CV (zombies, LGBTQ+, high school), applying the model to the whole catalogue labelled thousands of films, half the catalogue for LGBTQ+. The training rows (well-tagged films) are not representative of the rest: **distribution shift**. CV precision does not transfer to a different population. A sanity check rejects any model that would label more new films than half the films with real evidence.
+3. Raw tag counts were noisy: one "african american" tag among thousands on *Pulp Fiction* counted as evidence. Evidence is now relative: it must also be ≥ 0.5 % of a film's tag applications.
+
+The general lesson: a high ROC-AUC on a convenient sample says little about predictions on a population that sample does not represent. Measure what you actually deploy.
+
 **Exercise.** Add `features.semantic` to `clf_X` in `train.py` and compare the AUCs in the model card.
 
 ---

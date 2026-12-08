@@ -38,6 +38,7 @@ Further reading: **[LEARNING_GUIDE.md](LEARNING_GUIDE.md)** (concepts, maths and
 ## What it does
 
 - **Discover.** A hero film chosen daily from highly rated, widely seen titles with a strong DNA identity. Natural-language search ("something like Gone Girl with psychological tension and unpredictable storytelling") that shows what it understood: reference films, genres, traits with negation, eras, hidden-gem intent, and the words it could only match by meaning. Eight refinements (more emotional, less mainstream, older, shorter…) change the ranking itself. Ten rule-based collections, each with its rule printed.
+- **Themes.** Fifteen subject themes (Black cinema, Christmas, high school, time travel, zombies, superheroes, LGBTQ+, true stories, sports, hip hop, anime, dogs, space, heists, historical) understood in search. Each is grounded in tag-genome relevance and viewer tags, and an explicitly requested theme filters results to films with evidence.
 - **Movie detail.** Ratings (MovieLens average, Bayesian-weighted, TMDB when enriched), DNA chart with provenance, tag-genome themes and community tags, rate in half stars, like/dislike, watchlist, watched, favourite. "Why You Might Like This Movie" compares the film with the ones *you* rated. Similar films come with reasons.
 - **Movie DNA.** Nine traits (Mind-Bending, Thought-Provoking, Emotional, Romantic, Suspenseful, Dark, Visually Distinctive, Fast-Paced, Funny) grounded in the tag genome and viewer tags, estimated by classifiers where evidence is missing. Includes an interactive similarity graph (zoom, pan, select, centre, filter by genre and decade, similarity threshold, click an edge for its explanation), discovered families with silhouette and Davies–Bouldin scores, a PCA map, and per-trait model cards with ROC-AUC.
 - **For You.** A hybrid recommender (content + item-CF + ALS + popularity + preferences) with cold-start onboarding, a method switch, MMR diversity, per-item contribution bars and evidence-based reasons. "Not interested" feeds back immediately.
@@ -136,6 +137,7 @@ A synthetic dataset in MovieLens format (`python -m cineverse_ml.cli synthetic`)
 | Hybrid | `models/hybrid.py` | normalised signal blend, CF ramp `n/(n+8)`, cold-start modes, MMR (λ = 0.82), evidence-based explanations |
 | Semantic search | `models/search.py` | parser (references, genres, traits, negation, eras, runtime, gems) + semantic, lexical, genre, DNA, reference, quality and personal signals |
 | Movie DNA | `dna/scoring.py` | tag-genome evidence; per-trait logistic regression (CV ROC-AUC 0.92–0.97) for films without it; provenance on every score |
+| Themes | `dna/themes.py` | genome + viewer-tag evidence (relative to how heavily a film is tagged); classifier estimates only if ≥ 85 % CV precision **and** a distribution-shift sanity check pass (none currently do, so themes are observed-only) |
 | Clustering | `dna/clustering.py` | PCA → K-means sweep (silhouette) vs Ward; auto-described families |
 | Quality prior | `train.py` | ridge regression for new films (CV RMSE 0.21 vs 0.35 baseline) |
 | Neural CF | `models/ncf.py` | NeuMF, negative sampling, early stopping, checkpoints; research only |
@@ -184,7 +186,7 @@ Versioned REST under `/api/v1` with Pydantic validation, typed responses, consis
 ## Testing
 
 ```bash
-cd backend && python -m pytest -q          # 49 tests: ML + API on a real PostgreSQL test database
+cd backend && python -m pytest -q          # 55 tests: ML + API on a real PostgreSQL test database
 cd frontend && npx vitest run              # 9 component tests
 cd frontend && npx playwright test         # core journey e2e, desktop + mobile (API must be running)
 ```
@@ -206,6 +208,7 @@ Local and production instructions are kept separate in [docs/DEPLOYMENT.md](docs
 - **In-process rate limiting** suits a single API process; multiple replicas need Redis or proxy-level limits.
 - **Email delivery** for password reset is not configured. In development the reset link is returned by the API and logged.
 - **Offline evaluation** measures agreement with future ratings, not satisfaction. The tag genome is a static snapshot and may leak post-cut-off information into content features.
+- **Theme coverage depends on viewer tagging.** Films nobody tagged (for example *Coming to America* is tagged only weakly for Black cinema) can be missing from theme searches; the app says so in a notice.
 - **Clusters overlap** (silhouette ≈ 0.16); they are neighbourhoods, not genres.
 
 ## Future development

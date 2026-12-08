@@ -167,6 +167,7 @@ function Interpretation({ data }: { data: SearchResponse }) {
   const it = data.interpretation
   const parts: { label: string; tone?: 'neg' }[] = [
     ...it.references.map((r) => ({ label: `Like ${r}` })),
+    ...(it.themes ?? []).map((t) => ({ label: t.direction === 'more' ? t.label : `Not ${t.label}`, tone: t.direction === 'less' ? 'neg' as const : undefined })),
     ...it.genres.map((g) => ({ label: g })),
     ...it.excluded_genres.map((g) => ({ label: `Not ${g}`, tone: 'neg' as const })),
     ...it.traits.map((t) => ({ label: `${t.direction === 'more' ? 'More' : 'Less'} ${t.label.toLowerCase()}`, tone: t.direction === 'less' ? 'neg' as const : undefined })),

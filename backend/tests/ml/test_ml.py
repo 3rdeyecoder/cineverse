@@ -253,3 +253,45 @@ def test_ncf_trains_and_checkpoints(tmp_path):
     assert (tmp_path / "ncf_best.pt").exists()
     loaded = NCFRecommender.load(tmp_path / "ncf_best.pt")
     assert np.allclose(loaded.score_user_row(3), m.score_user_row(3), atol=1e-5)
+
+
+# ------------------------------------------------------------------ themes
+def test_theme_evidence_is_relative_and_respects_exclusions():
+    from cineverse_ml.dna.themes import THEME_KEYS, _tag_scores
+    j = THEME_KEYS.index("black_cinema")
+    lists = [["african american", "african american", "hood film"] + ["funny"] * 20,   # strong, focused evidence
+             ["african american"] + ["classic"] * 5000,                              # one tag among thousands
+             ["black comedy", "black and white", "nude black women"] * 3]             # look-alike tags excluded
+    s, ev = _tag_scores(lists)
+    assert s[0, j] > 0.7 and "african american" in ev[0]["black_cinema"]
+    assert s[1, j] < 0.1
+    assert s[2, j] == 0
+
+
+def test_query_theme_matching():
+    from cineverse_ml.dna.themes import match_query_themes
+    keys = lambda q: {k for k, _, _ in match_query_themes(q)}  # noqa: E731
+    assert "black_cinema" in keys("black film 90s old comedy")
+    assert "black_cinema" in keys("black comedies from the 90s")
+    assert "christmas" in keys("a christmas movie for the family")
+    assert "lgbtq" not in keys("transformers movies")          # word boundaries: 'trans' != 'transformers'
+    assert keys("a dark thriller") == set()
+
+
+def test_search_with_themes_filters_and_explains(bundle):
+    import copy
+    from cineverse_ml.dna.themes import THEME_KEYS, ThemeResult
+    n, T = len(bundle.catalog), len(THEME_KEYS)
+    scores = np.zeros((n, T), np.float32)
+    prov = np.zeros((n, T), np.int8)
+    j = THEME_KEYS.index("black_cinema")
+    tagged = list(range(0, 60, 6))
+    scores[tagged, j], prov[tagged, j] = 0.9, 2
+    ev = [{"black_cinema": ["african american"]} if i in tagged else {} for i in range(n)]
+    b = copy.copy(bundle)
+    b.themes, b._search = ThemeResult(THEME_KEYS, scores, prov, ev, {}), None
+    res = b.search_engine().search("black film comedy", k=10)
+    assert res["interpretation"]["themes"][0]["label"] == "Black cinema"
+    assert {r["index"] for r in res["results"]} <= set(tagged)
+    assert all('viewers tagged it "african american"' in r["explanation"][0] for r in res["results"])
+    assert any("Showing only films with Black cinema evidence" in n for n in res["notices"])

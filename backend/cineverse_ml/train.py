@@ -27,6 +27,7 @@ from cineverse_ml.dna.clustering import cluster_movies, describe_clusters
 from cineverse_ml.dna.collections import build_collections
 from cineverse_ml.dna.lexicon import DNA_KEYS
 from cineverse_ml.dna.scoring import compute_dna
+from cineverse_ml.dna.themes import compute_themes
 from cineverse_ml.features.pipeline import build_features
 from cineverse_ml.models.als import ImplicitALS
 from cineverse_ml.models.content import ContentModel
@@ -56,6 +57,7 @@ class ModelBundle:
     collections: list[dict]
     quality_card: dict
     model_card: dict
+    themes: object = None
     training_users: np.ndarray = field(default_factory=lambda: np.zeros(0))
     _recommender: object = None
     _search: object = None
@@ -87,7 +89,7 @@ class ModelBundle:
                 self.features, self.content, self.dna.scores, self.dna.provenance, c["bayes_rating"].to_numpy(),
                 c["rating_count"].to_numpy(), c["year"].astype("float").to_numpy(),
                 pd.to_numeric(c["runtime"], errors="coerce").to_numpy(dtype=float), self.titles, self.genre_sets,
-                self.config)
+                self.config, themes=getattr(self, "themes", None))
         return self._search
 
     def __getstate__(self):
@@ -179,6 +181,9 @@ def train(processed_dir: Path | None = None, cfg: dict | None = None, out_root: 
     log(f"DNA: {dna.model_card.get('observed_source')}; " + ", ".join(
         f"{kk}:{v.get('cv_roc_auc', '-')}" for kk, v in dna.model_card["dimensions"].items()))
 
+    themes = compute_themes(features.tag_lists, clf_X, gen_raw, gnames if gen_raw is not None else None, seed)
+    log("themes: " + ", ".join(f"{k}:{v.get('cv_roc_auc', 'obs')}" for k, v in themes.model_card["themes"].items()))
+
     cs = cfg["content_similarity"]
     content = ContentModel(features, dna.scores, cs["weights"]).fit_neighbors(cs["top_k_neighbors"], cs["block_size"])
     log("content neighbours computed")
@@ -214,7 +219,7 @@ def train(processed_dir: Path | None = None, cfg: dict | None = None, out_root: 
         "lsa_explained_variance": round(getattr(features.embedder, "explained_variance", 0.0), 4),
         "feature_availability": {kk: round(float(v.mean()), 4) for kk, v in features.available.items()},
         "numeric_feature_stats": features.numeric_stats,
-        "dna": dna.model_card, "quality_regression": q_card,
+        "dna": dna.model_card, "themes": themes.model_card, "quality_regression": q_card,
         "clustering": {kk: clusters[kk] for kk in ("k", "sweep", "comparison", "pca_explained_variance",
                                                    "pca_total_variance", "input_dims")},
         "training_seconds": round(time.time() - t0, 1),
@@ -223,7 +228,7 @@ def train(processed_dir: Path | None = None, cfg: dict | None = None, out_root: 
                          config=cfg, synthetic=bool(data["lineage"].get("synthetic")), catalog=catalog,
                          features=features, popularity=pop, als=als, item_knn=iknn, content=content, dna=dna,
                          clusters=clusters, cluster_descriptions=descriptions, collections=collections,
-                         quality_card=q_card, model_card=model_card, training_users=inter.user_ids)
+                         quality_card=q_card, model_card=model_card, themes=themes, training_users=inter.user_ids)
     bundle.quality_model = q_model  # type: ignore[attr-defined]
     if save:
         out = (out_root or paths.artifacts) / version

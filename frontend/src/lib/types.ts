@@ -60,6 +60,7 @@ export interface Interpretation {
   genres: string[]
   excluded_genres: string[]
   traits: { key: string; label: string; direction: 'more' | 'less' }[]
+  themes?: { key: string; label: string; direction: 'more' | 'less' }[]
   references: string[]
   year_min: number | null
   year_max: number | null

@@ -19,6 +19,7 @@ import numpy as np
 from sklearn.preprocessing import normalize
 
 from cineverse_ml.dna.lexicon import DNA_BY_KEY, DNA_DIMENSIONS, DNA_KEYS, GENRE_SYNONYMS
+from cineverse_ml.dna.themes import THEME_BY_KEY, match_query_themes
 from cineverse_ml.features.text import clean_text, tokenize
 
 REFINEMENTS = {
@@ -49,6 +50,8 @@ class ParsedQuery:
     genres: list[str] = field(default_factory=list)
     excluded_genres: list[str] = field(default_factory=list)
     dna: dict[str, float] = field(default_factory=dict)
+    themes: dict[str, float] = field(default_factory=dict)
+    theme_phrases: list[str] = field(default_factory=list)
     references: list[int] = field(default_factory=list)
     reference_phrases: list[str] = field(default_factory=list)
     year_min: int | None = None
@@ -67,8 +70,9 @@ def _negated(text: str, start: int) -> bool:
 
 class SearchEngine:
     def __init__(self, features, content, dna_scores, dna_provenance, bayes, counts, years, runtimes, titles,
-                 genre_sets, cfg: dict):
+                 genre_sets, cfg: dict, themes=None):
         self.f, self.content = features, content
+        self.themes = themes
         self.dna, self.prov = dna_scores, dna_provenance
         self.bayes, self.counts = bayes, counts
         self.bayes_pct = np.argsort(np.argsort(bayes)) / max(1, len(bayes) - 1)
@@ -124,6 +128,11 @@ class SearchEngine:
                 used_spans.append(m.span(1))
 
         lowered = " " + re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\-' ]", " ", text)).strip() + " "
+        if self.themes is not None:
+            for key, phrase, start in match_query_themes(lowered.strip()):
+                pq.themes[key] = -0.8 if _negated(lowered, start + 1) else 1.0
+                pq.theme_phrases.append(phrase)
+                pq.matched_terms.append(phrase)
         for genre, syns in GENRE_SYNONYMS.items():
             for s in sorted(syns, key=len, reverse=True):
                 s_norm = clean_text(s)
@@ -179,7 +188,10 @@ class SearchEngine:
             covered.update(tokenize(text[s:e]))
         for t in pq.matched_terms:
             covered.update(tokenize(t))
-        content_toks = [t for t in tokenize(text) if not t.isdigit() and len(t) > 2]
+        era_words = {"old", "older", "classic", "classics", "recent", "new", "newer", "modern", "vintage", "decade",
+                     "short", "shorter", "long", "years", "year", "last", "past"}
+        content_toks = [t for t in tokenize(text) if not t.isdigit() and len(t) > 2 and t not in era_words
+                        and not re.fullmatch(r"(?:19|20)?\d0s", t)]
         pq.unmatched_terms = sorted({t for t in content_toks if t not in covered})[:20]
         pq.genres = list(dict.fromkeys(pq.genres))
         return pq
@@ -193,6 +205,7 @@ class SearchEngine:
         w = self.cfg["weights"]
         signals: dict[str, np.ndarray] = {}
         weights: dict[str, float] = {}
+        notices: list[str] = []
 
         content_text = self._content_text(pq)
         expanded = content_text + " " + " ".join(DNA_BY_KEY[d].label for d, v in pq.dna.items() if v > 0)
@@ -224,6 +237,16 @@ class SearchEngine:
             conf = np.choose(self.prov.astype(int), [0.0, 0.6, 1.0])
             signals["dna"] = ((self.dna * conf) @ vec) / np.abs(vec).sum()
             weights["dna"] = w["dna"] * (1.4 if refinements else 1.0)
+        if pq.themes and self.themes is not None:
+            T = self.themes
+            idx = [T.keys.index(k) for k in pq.themes]
+            w_vec = np.array([pq.themes[k] for k in pq.themes])
+            conf = np.choose(T.provenance[:, idx].astype(int), [0.0, 0.6, 1.0])
+            signals["theme"] = (T.scores[:, idx] * conf) @ w_vec / np.abs(w_vec).sum()
+            weights["theme"] = 0.5
+            if any(p in ("black comedy", "black comedies") for p in pq.theme_phrases):
+                notices.append("Read \"black comedy\" as comedies from Black cinema. For dark humour, search "
+                               "\"dark comedy\".")
         if pq.references:
             signals["reference"] = self.content.similarity_rows(np.array(pq.references)).mean(axis=0)
             weights["reference"] = w["reference"]
@@ -237,7 +260,6 @@ class SearchEngine:
         if personal is not None and np.any(personal):
             signals["personal"] = personal
             weights["personal"] = w["personal"]
-        notices = []
         if "older" in refinements:
             yr = np.nan_to_num(self.years, nan=np.nanmedian(self.years))
             signals["era"] = 1 - (yr - yr.min()) / max(1, yr.max() - yr.min())
@@ -266,6 +288,20 @@ class SearchEngine:
                 mask &= ~runtime_known | (self.runtimes <= pq.runtime_max)
             if pq.runtime_min:
                 mask &= ~runtime_known | (self.runtimes >= pq.runtime_min)
+        if self.themes is not None and any(v > 0 for v in pq.themes.values()):
+            # an explicitly requested theme is a requirement, not a preference
+            T = self.themes
+            want = [T.keys.index(k) for k, v in pq.themes.items() if v > 0]
+            has_theme = (T.scores[:, want] >= 0.3).any(axis=1)
+            labels = ", ".join(THEME_BY_KEY[T.keys[j]].label for j in want)
+            n_ok = int((mask & has_theme).sum())
+            if n_ok >= 5:
+                mask &= has_theme
+                notices.append(f"Showing only films with {labels} evidence from viewer tags or the tag genome "
+                               f"({n_ok} match your other filters). Films nobody has tagged can be missing.")
+            else:
+                notices.append(f"Only {n_ok} films have {labels} evidence and match every other filter, so closely "
+                               f"related films are shown too.")
         for r in pq.references:
             mask[r] = False
         if exclude:
@@ -296,12 +332,14 @@ class SearchEngine:
     def _content_text(self, pq: ParsedQuery) -> str:
         """The query minus words that are about constraints, not content ("hidden gem", "last decade")."""
         t = pq.text
+        for phrase in pq.theme_phrases:               # "black film": the theme signal handles it, not word matching
+            t = re.sub(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", " ", t)
         for phrase in _GEM + _MAINSTREAM:
             t = t.replace(phrase, " ")
         t = re.sub(r"\b(last|past) (decade|ten years|\d+ years|few years|five years)\b", " ", t)
         t = re.sub(r"\b((19|20)?\d0s|before \d{4}|after \d{4}|since \d{4}|recent|classic|short|shorter|long)\b",
                    " ", t)
-        t = re.sub(r"\b(recommend|give me|find me|i want|something|movie|film|from the)\b", " ", t)
+        t = re.sub(r"\b(recommend|give me|find me|i want|something|movies?|films?|from the|old|older)\b", " ", t)
         return re.sub(r"\s+", " ", t).strip() or pq.text
 
     def _interpretation(self, pq: ParsedQuery, refinements: list[str]) -> dict:
@@ -309,6 +347,8 @@ class SearchEngine:
             "genres": pq.genres, "excluded_genres": pq.excluded_genres,
             "traits": [{"key": k, "label": DNA_BY_KEY[k].label, "direction": "more" if v > 0 else "less"}
                        for k, v in pq.dna.items()],
+            "themes": [{"key": k, "label": THEME_BY_KEY[k].label, "direction": "more" if v > 0 else "less"}
+                       for k, v in pq.themes.items()],
             "references": pq.reference_phrases,
             "year_min": pq.year_min, "year_max": pq.year_max, "hidden_gem": pq.hidden_gem,
             "runtime_max": pq.runtime_max, "runtime_min": pq.runtime_min,
@@ -323,6 +363,21 @@ class SearchEngine:
             best = max(pq.references, key=lambda r: self.content.similarity_rows(np.array([r]))[0, i])
             pair = self.content.explain_pair(best, i)
             out.append(f"Similar to {self.titles[best]}: " + ("; ".join(pair["reasons"][:2]) or "overall profile"))
+        for key, v in pq.themes.items():
+            if v <= 0 or self.themes is None:
+                continue
+            j = self.themes.keys.index(key)
+            if self.themes.scores[i, j] < 0.3:
+                continue
+            label = THEME_BY_KEY[key].label
+            if self.themes.provenance[i, j] == 2:
+                tags = self.themes.evidence_tags[i].get(key)
+                gtags = (self.themes.model_card.get("themes", {}).get(key, {}) or {}).get("genome_tags") or []
+                out.append(f"{label}: viewers tagged it " + ", ".join(f'"{t}"' for t in tags[:2]) if tags
+                           else f"{label}: high tag-genome relevance for " + ", ".join(f'"{g}"' for g in gtags[:2])
+                           if gtags else f"{label}: tag-genome evidence")
+            elif self.themes.provenance[i, j] == 1:
+                out.append(f"{label} (estimated: watched by the same audiences as films viewers tagged {label})")
         if pq.genres:
             hit = sorted(self.genre_sets[i] & set(pq.genres))
             if hit:
