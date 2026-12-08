@@ -69,7 +69,11 @@ class ContentModel:
             w = self.weights[c] * np.outer(self.avail[c][rows], self.avail[c])
             num += w * S
             den += w
-        return np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+        sim = np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+        # Evidence factor: renormalising over available views alone lets a film with almost no data (genre only)
+        # look "very similar".  Scale by sqrt(share of the total weight that was actually comparable).
+        total = sum(self.weights[c] for c in comps) or 1.0
+        return sim * np.sqrt(den / total)
 
     def similarity_rows(self, rows: np.ndarray) -> np.ndarray:
         return self.combine(rows, self.component_matrix(rows))

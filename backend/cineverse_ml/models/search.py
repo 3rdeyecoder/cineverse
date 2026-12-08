@@ -70,9 +70,13 @@ def _negated(text: str, start: int) -> bool:
 
 class SearchEngine:
     def __init__(self, features, content, dna_scores, dna_provenance, bayes, counts, years, runtimes, titles,
-                 genre_sets, cfg: dict, themes=None):
+                 genre_sets, cfg: dict, themes=None, content_only=None, formats=None):
         self.f, self.content = features, content
         self.themes = themes
+        self.standup = (formats or {}).get("standup")
+        if self.standup is None:
+            self.standup = np.zeros(len(bayes), np.float32)
+        self.content_only = np.asarray(content_only, dtype=bool) if content_only is not None else np.zeros(len(bayes), bool)
         self.dna, self.prov = dna_scores, dna_provenance
         self.bayes, self.counts = bayes, counts
         self.bayes_pct = np.argsort(np.argsort(bayes)) / max(1, len(bayes) - 1)
@@ -276,7 +280,8 @@ class SearchEngine:
 
         # hard filters
         mask = np.ones(n, bool)
-        mask &= self.counts >= (1 if pq.hidden_gem else 2)
+        allow_new = self.content_only if not pq.hidden_gem else np.zeros(n, bool)
+        mask &= (self.counts >= (1 if pq.hidden_gem else 2)) | allow_new
         if pq.hidden_gem:
             mask &= (self.bayes_pct >= 0.7) & (self.counts >= 50)
         if pq.year_min is not None:
@@ -318,6 +323,9 @@ class SearchEngine:
             norm[key] = np.clip((v - lo) / (hi - lo), 0, 1) if hi - lo > 1e-9 else np.zeros_like(v)
         total = sum(weights.values())
         score = sum(weights[k2] * norm[k2] for k2 in norm) / total
+        if pq.themes.get("standup", 0) <= 0:      # specials only rank high when asked for
+            su = self.standup[cand]
+            score = score * np.where(su == 1.0, 0.4, np.where(su == 0.5, 0.7, 1.0))
         top = np.argsort(-score)[:k]
         results = []
         for pos in top:

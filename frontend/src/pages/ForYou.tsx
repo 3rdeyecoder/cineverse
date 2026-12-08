@@ -60,6 +60,7 @@ function ForYouInner() {
       {isLoading ? <ListSkeleton /> : data && (
         data.items.length ? (
           <>
+            {data.notes?.map((n) => <p key={n} className="text-sm text-fg-muted">{n}</p>)}
             <p className="text-xs text-fg-faint">Signal weights for you right now: {Object.entries(data.weights).map(([k, v]) => `${label(k)} ${Math.round(v * 100)}%`).join(', ')}. Model {data.model_version}.</p>
             <ol className="grid gap-4 lg:grid-cols-2">
               {data.items.map((r, k) => <RecRow key={r.id} r={r} rank={k + 1} />)}
@@ -117,7 +118,35 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
   const [genres, setGenres] = useState<string[]>(user?.preferences.favorite_genres ?? [])
   const [text, setText] = useState('')
   const q = useDebounced(text.trim())
-  const { data, isLoading } = useOnboarding(genres)
+  const [round, setRound] = useState(0)
+  const { data, isLoading, isFetching } = useOnboarding(genres, round)
+  // films rated in this session: they leave the suggestions and appear under "Just rated"
+  const [done, setDone] = useState<{ id: number; title: string; rating: number }[]>([])
+  const [leaving, setLeaving] = useState<Set<number>>(new Set())
+  const doneIds = new Set(done.map((d) => d.id))
+  const remaining = (data?.items ?? []).filter((m) => !doneIds.has(m.id))
+  const visible = remaining.slice(0, 18)
+  const [requestedAt, setRequestedAt] = useState(-1)
+  useEffect(() => {
+    // running low on unrated suggestions: ask for a fresh batch (the server skips films already rated)
+    if (data && !isFetching && remaining.length < 24 && data.items.length >= 48 && requestedAt !== done.length) {
+      setRequestedAt(done.length)
+      setRound((r) => r + 1)
+    }
+  }, [data, isFetching, remaining.length, done.length, requestedAt])
+  const recordRating = (m: Movie, v: number | null, fromSuggestions: boolean) => {
+    if (v === null) {
+      setDone((prev) => prev.filter((d) => d.id !== m.id))
+      return
+    }
+    const add = () => setDone((prev) => [{ id: m.id, title: m.title, rating: v }, ...prev.filter((d) => d.id !== m.id)])
+    if (!fromSuggestions) return add()
+    setLeaving((prev) => new Set(prev).add(m.id))
+    window.setTimeout(() => {
+      add()
+      setLeaving((prev) => { const n = new Set(prev); n.delete(m.id); return n })
+    }, 700)
+  }
   const found = useQuery({
     queryKey: ['title-search', q],
     enabled: q.length >= 2,
@@ -171,16 +200,34 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
         {searching ? (
           found.data?.items.length
-            ? found.data.items.map((m) => <QuickRate key={m.id} m={m} />)
+            ? found.data.items.map((m) => <QuickRate key={m.id} m={m} onRated={(v) => recordRating(m, v, false)} />)
             : !found.isFetching && <p className="col-span-full text-sm text-fg-muted">No films match “{q}”. Check the spelling or try part of the title. Films with fewer than 20 MovieLens ratings aren't in the catalogue.</p>
         ) : isLoading ? Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3]" />)
-          : data?.items.slice(0, 18).map((m) => <QuickRate key={m.id} m={m} />)}
+          : visible.map((m) => <QuickRate key={m.id} m={m} leaving={leaving.has(m.id)}
+              onRated={(v) => recordRating(m, v, true)} />)}
       </div>
+      {!searching && !isLoading && visible.length === 0 && (
+        <p className="mt-3 text-sm text-fg-muted">You've rated every suggestion for these genres. Try other genres or search for a title.</p>
+      )}
+      {done.length > 0 && (
+        <div className="mt-8 border-t border-ink-700/60 pt-5">
+          <p className="text-sm text-fg-muted">Just rated <span className="text-fg-faint">(tap one to change your rating)</span></p>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {done.slice(0, 10).map((d) => (
+              <li key={d.id}>
+                <Link to={`/movie/${d.id}`} className="chip">
+                  {d.title} <span className="tabular-nums text-lilac">{d.rating}★</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   )
 }
 
-function QuickRate({ m }: { m: Movie }) {
+function QuickRate({ m, onRated, leaving }: { m: Movie; onRated?: (v: number | null) => void; leaving?: boolean }) {
   const state = useMovieState(m.id)
   const [v, setV] = useState<number | null | undefined>(undefined)
   const { rate } = useMovieActions(m.id)
@@ -188,16 +235,19 @@ function QuickRate({ m }: { m: Movie }) {
   const toast = useToast()
   const value = v === undefined ? state.data?.rating ?? null : v
   return (
+    <div className={clsx('animate-rise transition-all duration-500', leaving && 'pointer-events-none scale-95 opacity-0')}
+      aria-hidden={leaving || undefined}>
     <MovieCard m={m} footer={
       <div className="mt-2">
         <StarRating size={18} value={value} disabled={rate.isPending} onChange={(x) => {
           setV(x)
           rate.mutate(x, {
-            onSuccess: async () => { if (user) setUser(await api('/users/me')) },
+            onSuccess: async () => { onRated?.(x); if (user) setUser(await api('/users/me')) },
             onError: (e) => { setV(undefined); toast('error', e.message) },
           })
         }} />
       </div>} />
+    </div>
   )
 }
 

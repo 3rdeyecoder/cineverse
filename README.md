@@ -106,9 +106,9 @@ cd frontend && npm install && npm run dev     # http://localhost:5173
 ### Environment
 `backend/.env.example` documents every variable. Secrets (`JWT_SECRET`, `TMDB_API_TOKEN`, database password) are read from the environment only and never reach the frontend.
 
-### TMDB enrichment (posters, plots, cast, runtime)
+### TMDB enrichment (posters, plots, cast, runtime, recent releases)
 1. Put your **API Read Access Token** in `backend/.env` as `TMDB_API_TOKEN=…`.
-2. `python -m cineverse_ml.cli enrich-tmdb`. This fetches ~23k films at ≤ 20 requests/s with backoff and caches raw responses in `data/raw/tmdb/`.
+2. `python -m cineverse_ml.cli enrich-tmdb`. Step 1 fetches the ~23k catalogue films (≤ 20 requests/s, backoff, cached in `data/raw/tmdb/`), recovering stale MovieLens links via IMDb id and title search. Step 2 adds **recent releases** (MovieLens ends July 2023) that have ≥ 150 TMDB votes. It ends with a coverage report.
 3. `python -m cineverse_ml.cli ingest --raw-dir ../data/raw/ml-latest && python -m cineverse_ml.cli train && python -m scripts.load_catalog`.
 
 Without TMDB the app is fully functional. Films get procedural cover art generated from their own DNA, which is clearly not a poster, and synopsis/runtime/director panels say the data is not loaded.
@@ -177,6 +177,8 @@ How to read this:
 
 Clustering on the full catalogue (serving model): K-means k = 13, silhouette 0.16, Davies–Bouldin 1.60; Ward linkage on a 4,000-film sample scores lower (silhouette 0.08). Films form a continuum, so the UI calls clusters "families" and generates their labels from their contents.
 
+**Re-check after the evidence-weighted similarity change** (`exp-20261208-071435-evidence-weighted-similarity`, same split and users): served hybrid NDCG@10 0.2011 → 0.2016, content-based 0.1476 → 0.1464, all other models identical. The change removes odd sparse-data recommendations without costing measured accuracy.
+
 These numbers come from one run on one split. Re-running `evaluate` reproduces them exactly (seeded; see `test_evaluation_is_reproducible`), but they are not a statement about other datasets.
 
 ## API
@@ -186,8 +188,8 @@ Versioned REST under `/api/v1` with Pydantic validation, typed responses, consis
 ## Testing
 
 ```bash
-cd backend && python -m pytest -q          # 60 tests: ML + API on a real PostgreSQL test database
-cd frontend && npx vitest run              # 10 component tests
+cd backend && python -m pytest -q          # 70 tests: ML + API on a real PostgreSQL test database
+cd frontend && npx vitest run              # 11 component tests
 cd frontend && npx playwright test         # core journey e2e, desktop + mobile (API must be running)
 ```
 
@@ -208,6 +210,7 @@ Local and production instructions are kept separate in [docs/DEPLOYMENT.md](docs
 - **In-process rate limiting** suits a single API process; multiple replicas need Redis or proxy-level limits.
 - **Email delivery** for password reset is not configured. In development the reset link is returned by the API and logged.
 - **Offline evaluation** measures agreement with future ratings, not satisfaction. The tag genome is a static snapshot and may leak post-cut-off information into content features.
+- **Recent releases are content-only.** Films after July 2023 come from TMDB and are recommended on content (plot, cast, keywords, genres) with a TMDB-calibrated quality score; collaborative signals start only when they get ratings.
 - **Theme coverage depends on viewer tagging.** Films nobody tagged (for example *Coming to America* is tagged only weakly for Black cinema) can be missing from theme searches; the app says so in a notice.
 - **Clusters overlap** (silhouette ≈ 0.16); they are neighbourhoods, not genres.
 

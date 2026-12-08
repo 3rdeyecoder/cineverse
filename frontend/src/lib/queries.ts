@@ -64,11 +64,13 @@ export function useRecommendations(strategy: string) {
     enabled: !!user,
   })
 }
-export const useOnboarding = (genres: string[]) =>
+/** `round` changes when the client wants a fresh batch (the server skips films the user already rated). */
+export const useOnboarding = (genres: string[], round = 0) =>
   useQuery({
-    queryKey: ['onboarding', genres.join(',')],
-    queryFn: () => api<{ items: MovieCard[] }>(`/recommendations/onboarding?limit=24${genres.length ? `&genres=${encodeURIComponent(genres.join(','))}` : ''}`),
+    queryKey: ['onboarding', genres.join(','), round],
+    queryFn: () => api<{ items: MovieCard[] }>(`/recommendations/onboarding?limit=48${genres.length ? `&genres=${encodeURIComponent(genres.join(','))}` : ''}`),
     staleTime: STATIC,
+    placeholderData: (prev) => prev,
   })
 
 export function useWatchlist(sort = 'added') {

@@ -15,6 +15,8 @@ export interface MovieCard {
   rating_count: number
   top_traits: string[]
   dna_scores?: Record<string, number>
+  content_only?: boolean
+  quality_source?: 'movielens' | 'tmdb' | 'none'
 }
 
 export interface MovieDetail extends MovieCard {
@@ -98,6 +100,7 @@ export interface RecResponse {
   n_ratings: number
   weights: Record<string, number>
   model_version: string
+  notes?: string[]
   items: Recommendation[]
 }
 

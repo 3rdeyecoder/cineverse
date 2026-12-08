@@ -377,3 +377,13 @@ def test_model_download_verifies_checksum(tmp_path, monkeypatch):
         assert (tmp_path / "data" / "artifacts" / "CURRENT").read_text() == "cv-test"
     finally:
         srv.shutdown()
+
+
+def test_onboarding_skips_rated_films(user):
+    c, _, _ = user
+    first = c.get(f"{API}/recommendations/onboarding", params={"limit": 12}).json()["items"]
+    rated = [m["id"] for m in first[:4]]
+    for mid in rated:
+        c.put(f"{API}/movies/{mid}/rating", json={"rating": 4})
+    again = [m["id"] for m in c.get(f"{API}/recommendations/onboarding", params={"limit": 12}).json()["items"]]
+    assert not set(rated) & set(again) and len(again) == 12

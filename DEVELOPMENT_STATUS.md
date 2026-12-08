@@ -32,6 +32,12 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Auth: Argon2id, JWT access tokens in memory, rotating HttpOnly refresh cookies with reuse detection, reset flow, change password, export, delete
 
 ## Recent changes
+- **Rate-and-replace onboarding (2026-12-08).** Rating a suggestion moves it to a "Just rated" row (tap to change) and the next suggestion takes its place; the server skips films the user already rated, liked, disliked or dismissed, refills in batches of 48, mixes in recent releases and leaves out stand-up specials.
+- **Recent releases, TMDB robustness, stand-up gate, evidence-weighted similarity (2026-12-08).**
+  - `enrich-tmdb` now resolves films by link → IMDb id → title+year search, falls back to English translations for missing synopses, records results in `data/raw/tmdb/resolved.json`, and prints a coverage report.
+  - Recent releases (from the year MovieLens ends to today, ≥ 150 TMDB votes) are added as **content-only** films: searchable, recommendable by content, quality calibrated from TMDB votes to the MovieLens scale by OLS (recorded in the model card), no DNA/theme guesses, a "New Since MovieLens" collection, and UI labels. Migration 0004.
+  - Stand-up specials: detected from tags/genome/TMDB keywords or "Name: Title" + Comedy-only + runtime ≤ 85 min; hidden from recommendations until the user rates/likes one, down-ranked in search unless asked for. A learned detector was evaluated and rejected (CV precision < 70 %).
+  - Content similarity now scales by the share of feature weight actually comparable (sparse films no longer look "very similar" on genre alone).
 - **Onboarding search + performance (2026-12-08).** "Teach CINEVERSE your taste" now has title search, a 5-step progress bar, and a "Rate more films" button after onboarding. Fixed two bugs found while testing it: (1) `/recommendations/onboarding` took ~40 s because bundle lookups (`genre_sets`, `titles`, `index_of`) were rebuilt on every access inside loops; now cached (0.03 s); (2) small star ratings jumped ~10 px on hover because the "Not rated" label wrapped, so clicks missed; the label now has a fixed single-line width.
 - **Themes in search (2026-12-08).** Bug report: "black film 90s old comedy" returned *Black Cat, White Cat* and generic comedies because "black" was matched as a word. Added 15 evidence-grounded themes (`dna/themes.py`); the query now returns *Friday*, *House Party*, *Boomerang*, *Life*, *CB4*, *The Players Club*… with the viewer tags that justify each. "black comedy" is read as Black-cinema comedy with a notice pointing to "dark comedy" for dark humour.
 - `.env` parsing fixes: CLI reads `backend/.env`; `CORS_ORIGINS` accepts plain comma-separated values.
@@ -49,8 +55,8 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Vite warns that the chart chunk is > 400 kB (code-split already; acceptable).
 
 ## Test results (latest run)
-- `pytest`: **60 passed** against PostgreSQL 16, ~26 s
-- `vitest`: **10 passed**
+- `pytest`: **70 passed** against PostgreSQL 16, ~26 s
+- `vitest`: **11 passed**
 - Playwright `journey.spec.ts`: **2 passed** (desktop 1440×900 and Pixel 7) against the real ml-latest stack
 - Frontend type-check (`tsc -b`) and production build: clean
 

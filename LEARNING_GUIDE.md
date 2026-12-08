@@ -201,7 +201,7 @@ The general lesson: a high ROC-AUC on a convenient sample says little about pred
 **Weighted content similarity** (`ContentModel.combine`):
 
 ```
-sim(a,b) = Σ_c w_c·a_c(a)·a_c(b)·cos_c(a,b)  /  Σ_c w_c·a_c(a)·a_c(b)
+sim(a,b) = [Σ_c w_c·a_c(a)·a_c(b)·cos_c(a,b) / Σ_c w_c·a_c(a)·a_c(b)] · sqrt(Σ_c w_c·a_c(a)·a_c(b) / Σ_c w_c)
 ```
 
 where `a_c(x)` is 1 if movie `x` has data for view `c`. Default weights: genome 0.30, genre 0.15, semantic 0.15, tags 0.10, plot 0.10, DNA 0.10, people 0.10.

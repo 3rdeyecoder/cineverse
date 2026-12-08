@@ -1,0 +1,236 @@
+{
+  "id": "exp-20261208-071435-evidence-weighted-similarity",
+  "date": "2026-12-08T07:14:35.711971+00:00",
+  "tag": "evidence-weighted-similarity",
+  "dataset_version": "ml-latest-d6051477",
+  "synthetic_data": false,
+  "model_version": "cv-20261208071023-aa0031976d",
+  "config_hash": "6651b8e293",
+  "config": {
+    "_comment": "Central, versioned configuration for every CINEVERSE model. Changing a value here and re-running `python -m cineverse_ml.cli train` produces a new model version. See LEARNING_GUIDE.md chapter I.",
+    "model_version_prefix": "cv",
+    "random_seed": 42,
+    "popularity": {
+      "_comment": "Bayesian weighted rating: WR = (v/(v+m))*R + (m/(v+m))*C. m is the quantile of rating counts used as the prior strength.",
+      "min_votes_quantile": 0.8,
+      "min_votes_floor": 5
+    },
+    "content_similarity": {
+      "_comment": "Weights are renormalised per pair over the components that are available for BOTH movies, so a movie with no plot is not penalised for lacking one.",
+      "weights": {
+        "genome": 0.3,
+        "genre": 0.15,
+        "tags": 0.1,
+        "plot": 0.1,
+        "dna": 0.1,
+        "semantic": 0.15,
+        "people": 0.1
+      },
+      "top_k_neighbors": 30,
+      "block_size": 1024
+    },
+    "text": {
+      "tfidf_max_features": 20000,
+      "tfidf_min_df": 2,
+      "tfidf_ngram_max": 2,
+      "lsa_components": 128
+    },
+    "embedding": {
+      "_comment": "backend = 'lsa' (TF-IDF + TruncatedSVD, always available) or 'sentence-transformers' (needs the package and the model downloaded locally).",
+      "backend": "lsa",
+      "sentence_transformer_model": "sentence-transformers/all-MiniLM-L6-v2"
+    },
+    "item_knn": {
+      "neighbors": 50,
+      "shrinkage": 10.0,
+      "min_common_users": 2
+    },
+    "user_knn": {
+      "neighbors": 40,
+      "shrinkage": 10.0
+    },
+    "als": {
+      "_comment": "Implicit-feedback ALS (Hu, Koren, Volinsky 2008). confidence = 1 + alpha * max(rating - offset, 0).",
+      "factors": 48,
+      "regularization": 0.08,
+      "alpha": 15.0,
+      "rating_offset": 2.5,
+      "iterations": 12
+    },
+    "ncf": {
+      "embedding_dim": 32,
+      "mlp_layers": [
+        64,
+        32,
+        16
+      ],
+      "dropout": 0.2,
+      "weight_decay": 1e-05,
+      "learning_rate": 0.002,
+      "batch_size": 1024,
+      "negatives_per_positive": 4,
+      "max_epochs": 15,
+      "early_stopping_patience": 3,
+      "positive_threshold": 4.0
+    },
+    "hybrid": {
+      "_comment": "Final score = sum_i w_i * normalised_signal_i. CF weight ramps up with the user's rating count n via n/(n+cf_ramp_tau).",
+      "weights": {
+        "content": 0.35,
+        "item_cf": 0.25,
+        "als": 0.25,
+        "popularity": 0.1,
+        "preference": 0.05
+      },
+      "cf_ramp_tau": 8,
+      "mmr_lambda": 0.82,
+      "candidate_pool": 400,
+      "like_threshold": 4.0
+    },
+    "search": {
+      "weights": {
+        "semantic": 0.3,
+        "lexical": 0.2,
+        "genre": 0.15,
+        "dna": 0.2,
+        "reference": 0.3,
+        "quality": 0.15,
+        "personal": 0.1
+      },
+      "refinement_strength": 0.35,
+      "candidate_pool": 600
+    },
+    "dna": {
+      "_comment": "Movie DNA dimensions are learned from community tags. Movies with tag evidence get an 'observed' score; others get a logistic-regression estimate flagged as 'estimated'.",
+      "min_tag_evidence": 1,
+      "classifier_C": 1.0,
+      "min_positive_examples": 15
+    },
+    "clustering": {
+      "k_min": 6,
+      "k_max": 16,
+      "pca_components": 20,
+      "min_ratings_for_clustering": 5
+    },
+    "evaluation": {
+      "k": 10,
+      "split": "global_temporal",
+      "test_fraction": 0.2,
+      "relevance_threshold": 4.0,
+      "min_train_ratings": 5,
+      "max_eval_users": 1500,
+      "population_users": 20000,
+      "_comment": "population_users: reproducible user sample every model in an experiment is trained on (smaller than serving for speed)."
+    },
+    "catalog": {
+      "_comment": "Movies with fewer ratings than this are excluded from the modelled catalogue (they lack enough signal for reliable similarity, DNA or quality estimates). Documented in README > Known limitations.",
+      "min_ratings": 20
+    },
+    "training": {
+      "_comment": "Collaborative models are trained on a reproducible random sample of active users to fit a 2-core / 8 GB machine. Set max_users to null to use everyone.",
+      "max_users": 60000,
+      "min_user_ratings": 10
+    }
+  },
+  "split": {
+    "cutoff_timestamp": 1530642408,
+    "cutoff_date": "2018-07-03",
+    "split": "global_temporal",
+    "test_fraction": 0.2,
+    "train_ratings": 1878613,
+    "test_ratings": 469654
+  },
+  "population_users": 20000,
+  "eval_users": 547,
+  "catalog_size": 6810,
+  "k": 10,
+  "relevance_threshold": 4.0,
+  "models": [
+    "popularity",
+    "content",
+    "item_cf",
+    "als",
+    "hybrid",
+    "hybrid_no_mmr"
+  ],
+  "results": {
+    "popularity": {
+      "precision@10": 0.09872,
+      "recall@10": 0.03991,
+      "ndcg@10": 0.10786,
+      "map@10": 0.0551,
+      "catalog_coverage": 0.01483,
+      "intra_list_diversity": 0.57682,
+      "novelty_bits": 9.53038,
+      "serendipity": 0.0,
+      "ms_per_user": 0.06
+    },
+    "content": {
+      "precision@10": 0.12962,
+      "recall@10": 0.04971,
+      "ndcg@10": 0.14635,
+      "map@10": 0.08061,
+      "catalog_coverage": 0.14596,
+      "intra_list_diversity": 0.55553,
+      "novelty_bits": 11.48942,
+      "serendipity": 0.10859,
+      "ms_per_user": 150.8
+    },
+    "item_cf": {
+      "precision@10": 0.14698,
+      "recall@10": 0.0634,
+      "ndcg@10": 0.16866,
+      "map@10": 0.10052,
+      "catalog_coverage": 0.13891,
+      "intra_list_diversity": 0.65587,
+      "novelty_bits": 10.75438,
+      "serendipity": 0.11773,
+      "ms_per_user": 4.34
+    },
+    "als": {
+      "precision@10": 0.15667,
+      "recall@10": 0.0677,
+      "ndcg@10": 0.1783,
+      "map@10": 0.10288,
+      "catalog_coverage": 0.16872,
+      "intra_list_diversity": 0.69614,
+      "novelty_bits": 10.46233,
+      "serendipity": 0.13346,
+      "ms_per_user": 0.21
+    },
+    "hybrid": {
+      "precision@10": 0.17934,
+      "recall@10": 0.07404,
+      "ndcg@10": 0.20158,
+      "map@10": 0.11979,
+      "catalog_coverage": 0.14273,
+      "intra_list_diversity": 0.67609,
+      "novelty_bits": 10.56708,
+      "serendipity": 0.14351,
+      "ms_per_user": 151.63
+    },
+    "hybrid_no_mmr": {
+      "precision@10": 0.18227,
+      "recall@10": 0.07294,
+      "ndcg@10": 0.20526,
+      "map@10": 0.12522,
+      "catalog_coverage": 0.12673,
+      "intra_list_diversity": 0.59168,
+      "novelty_bits": 10.4051,
+      "serendipity": 0.14278,
+      "ms_per_user": 152.35
+    }
+  },
+  "ncf_training": null,
+  "environment": {
+    "python": "3.13.18",
+    "machine": "x86_64"
+  },
+  "runtime_seconds": 301.0,
+  "limitations": [
+    "Offline metrics only measure agreement with what users happened to rate later, not satisfaction.",
+    "Unrated items are treated as irrelevant, so precision is a lower bound.",
+    "MovieLens users self-select what to rate (popularity bias in the test set favours popular items).",
+    "The tag genome is a static snapshot and may leak post-cut-off information into content features."
+  ]
+}

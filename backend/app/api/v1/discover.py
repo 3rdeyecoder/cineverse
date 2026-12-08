@@ -112,27 +112,53 @@ def recommendations(user: CurrentUser, db: DB, m: Models,
                                          "primary_signal": i["primary_signal"]} for i in items]))
     db.commit()
     return {"mode": res["mode"], "strategy": strategy, "n_ratings": res["n_ratings"], "weights": res["weights"],
+            "notes": res.get("notes", []),
             "model_version": m.bundle.version, "items": items}
 
 
 @router.get("/recommendations/onboarding")
-def onboarding(db: DB, m: Models, genres: str | None = None, limit: int = Query(24, ge=6, le=60)):
-    """Well-known films spread across the discovered clusters, for quick first ratings."""
+def onboarding(db: DB, m: Models, user: OptionalUser, genres: str | None = None,
+               limit: int = Query(24, ge=6, le=60)):
+    """Well-known films spread across the discovered clusters, for quick first ratings.
+
+    Signed-in users never see films they already rated, liked, disliked or dismissed, so the
+    list keeps refilling as they rate.  Every fourth pick is a recent release (by TMDB votes)
+    when the catalogue has them, and confirmed stand-up specials are left out."""
     b = m.bundle
     cat = b.catalog
     counts = cat["rating_count"].to_numpy()
     wanted = set(genres.split(",")) if genres else set()
-    order = np.argsort(-counts)[:1500]
+    seen: set[int] = set()
+    if user:
+        prof = load_profile(db, user.id, exclude_watchlist=False)
+        seen = set(prof.ratings) | prof.liked | prof.disliked | prof.favorites | prof.exclude
+    standup = (getattr(b, "formats", None) or {}).get("standup")
+
+    def ok(i: int) -> bool:
+        return i not in seen and (not wanted or bool(b.genre_sets[i] & wanted)) and \
+            (standup is None or standup[i] < 1.0)
+
     buckets: dict[int, list[int]] = {}
-    for i in order:
-        if wanted and not (b.genre_sets[i] & wanted):
-            continue
-        buckets.setdefault(int(b.clusters["cluster_of"][i]), []).append(int(i))
+    for i in np.argsort(-counts)[:4000]:
+        i = int(i)
+        if ok(i):
+            buckets.setdefault(int(b.clusters["cluster_of"][i]), []).append(i)
+    recent: list[int] = []
+    if "content_only" in cat and "tmdb_vote_count" in cat:
+        co = np.where(cat["content_only"].to_numpy())[0]
+        votes = np.nan_to_num(cat["tmdb_vote_count"].astype("float").to_numpy())
+        recent = [int(i) for i in co[np.argsort(-votes[co])] if ok(int(i))]
     picks: list[int] = []
-    while len(picks) < limit and any(buckets.values()):
+    while len(picks) < limit and (any(buckets.values()) or recent):
         for c in sorted(buckets):
-            if buckets[c] and len(picks) < limit:
+            if len(picks) >= limit:
+                break
+            if recent and len(picks) % 4 == 3:
+                picks.append(recent.pop(0))
+            elif buckets[c]:
                 picks.append(buckets[c].pop(0))
+        if not any(buckets.values()) and recent and len(picks) < limit:
+            picks.append(recent.pop(0))
     return {"items": cards_for_indices(db, picks)}
 
 

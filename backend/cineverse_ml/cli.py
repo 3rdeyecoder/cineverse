@@ -17,20 +17,21 @@ from pathlib import Path
 from cineverse_ml.config import get_paths, load_model_config
 
 
-def _metadata_for(raw_dir: Path, paths) -> tuple[dict | None, str]:
+def _metadata_for(raw_dir: Path, paths) -> tuple[dict | None, str, list]:
     syn = raw_dir / "synthetic_metadata.json"
     if syn.exists():
-        return json.loads(syn.read_text()), "synthetic (invented)"
+        return json.loads(syn.read_text()), "synthetic (invented)", []
     links = raw_dir / "links.csv"
     tmdb_cache = paths.raw / "tmdb"
     if links.exists() and tmdb_cache.exists():
         import pandas as pd
         from cineverse_ml.data.tmdb import load_cached
-        lk = pd.read_csv(links, dtype={"tmdbId": "string"}).dropna(subset=["tmdbId"])
-        meta = load_cached(zip(lk["movieId"], lk["tmdbId"].astype(int)), tmdb_cache)
-        if meta:
-            return meta, f"TMDB API cache ({len(meta)} movies)"
-    return None, "none"
+        lk = pd.read_csv(links, dtype={"tmdbId": "string"})
+        pairs = [(m, int(t) if pd.notna(t) else None) for m, t in zip(lk["movieId"], lk["tmdbId"])]
+        meta, recent = load_cached(pairs, tmdb_cache)
+        if meta or recent:
+            return meta, f"TMDB API cache ({len(meta)} MovieLens films, {len(recent)} recent releases)", recent
+    return None, "none", []
 
 
 def load_dotenv(path: Path | None = None) -> None:
@@ -61,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     p_tm.add_argument("--raw-dir", type=Path)
     p_tm.add_argument("--min-ratings", type=int, default=20, help="only fetch movies in the modelled catalogue")
     p_tm.add_argument("--refresh", action="store_true")
+    p_tm.add_argument("--recent-since", help="YYYY-MM-DD; default: Jan 1 of the year the MovieLens data ends")
+    p_tm.add_argument("--recent-min-votes", type=int, default=150)
+    p_tm.add_argument("--recent-max", type=int, default=3000)
+    p_tm.add_argument("--no-recent", action="store_true")
     sub.add_parser("train")
     p_ev = sub.add_parser("evaluate")
     p_ev.add_argument("--models", default="popularity,content,item_cf,user_cf,als,hybrid")
@@ -86,19 +91,39 @@ def main(argv: list[str] | None = None) -> int:
             if raw is None:
                 ap.error("ingest needs --zip or --raw-dir")
             syn = False
-        meta, note = _metadata_for(raw, paths)
-        out = build_processed(raw, paths.processed, cfg, meta, synthetic=syn, metadata_source_note=note)
+        meta, note, recent = _metadata_for(raw, paths)
+        out = build_processed(raw, paths.processed, cfg, meta, synthetic=syn, metadata_source_note=note,
+                              recent=recent)
         lineage = json.loads((out / "lineage.json").read_text())
         print(json.dumps({"processed": str(out), "metadata": note, **lineage["validation"]}, indent=2))
     elif args.cmd == "enrich-tmdb":
+        from datetime import date, datetime, timezone
         import pandas as pd
         from cineverse_ml.data.movielens import current_processed
-        from cineverse_ml.data.tmdb import enrich
-        movies = pd.read_parquet(current_processed(paths.processed) / "movies.parquet")
-        sel = movies[(movies["rating_count"] >= args.min_ratings) & movies["tmdb_id"].notna()]
-        print(f"Fetching TMDB metadata for {len(sel)} movies (cached responses are reused)...")
-        enrich(zip(sel["movie_id"], sel["tmdb_id"].astype(int)), paths.raw / "tmdb", refresh=args.refresh)
-        print("Done. Now re-run `ingest --raw-dir <raw dir>` and `train` to use the metadata.")
+        from cineverse_ml.data.tmdb import enrich, fetch_recent
+        pdir = current_processed(paths.processed)
+        movies = pd.read_parquet(pdir / "movies.parquet")
+        movies = movies[movies.get("catalog_source", pd.Series("movielens", index=movies.index)) == "movielens"]
+        sel = movies[movies["rating_count"] >= args.min_ratings]
+        rows = [{"movie_id": int(r.movie_id), "tmdb_id": None if pd.isna(r.tmdb_id) else int(r.tmdb_id),
+                 "imdb_id": None if pd.isna(r.imdb_id) else str(r.imdb_id), "title": r.title,
+                 "year": None if pd.isna(r.year) else int(r.year)} for r in sel.itertuples()]
+        cache = paths.raw / "tmdb"
+        cache.mkdir(parents=True, exist_ok=True)
+        print(f"Step 1/2: TMDB metadata for {len(rows)} catalogue films (cached responses are reused)...")
+        report = enrich(rows, cache, refresh=args.refresh)
+        if not args.no_recent:
+            lineage = json.loads((pdir / "lineage.json").read_text())
+            last = lineage["validation"]["stats"].get("rating_max_ts")
+            since = date.fromisoformat(args.recent_since) if args.recent_since else \
+                date(datetime.fromtimestamp(last, timezone.utc).year, 1, 1) if last else date(2023, 1, 1)
+            print(f"Step 2/2: recent releases since {since} with >= {args.recent_min_votes} TMDB votes...")
+            report.update(fetch_recent(cache, since, None, args.recent_min_votes, args.recent_max,
+                                       refresh=args.refresh))
+        print(json.dumps(report, indent=2))
+        print("Coverage: {:.1%} of catalogue films matched on TMDB; {} without an English synopsis.".format(
+            1 - report["not_found"] / max(1, report["films"]), report["no_english_overview"]))
+        print("Next: `ingest --raw-dir <raw dir>`, then `train`, then `python -m scripts.load_catalog`.")
     elif args.cmd == "train":
         from cineverse_ml.train import train
         train(cfg=cfg)

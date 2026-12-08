@@ -30,6 +30,12 @@ export default function MovieDetail() {
         <div className="relative mx-auto grid max-w-[1400px] gap-8 px-4 pb-10 pt-16 sm:px-6 md:grid-cols-[14rem_1fr] lg:px-10 lg:pt-24">
           <Poster m={{ ...m, dna_scores: scores }} className="mx-auto aspect-[2/3] w-48 rounded-2xl border border-ink-700 shadow-lift md:mx-0 md:w-full" />
           <div className="flex flex-col justify-end gap-4">
+            {m.content_only && (
+              <p className="w-fit rounded-pill border border-sky/40 bg-sky/10 px-3 py-1 text-xs text-sky"
+                title="This film was released after the MovieLens data was collected. It is matched on its content (plot, cast, keywords, genres) until people rate it.">
+                New since MovieLens: recommended on content
+              </p>
+            )}
             <h1 className="font-display text-display-lg font-bold">{m.title}</h1>
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
               {m.year && <span>{m.year}</span>}
@@ -49,7 +55,9 @@ export default function MovieDetail() {
           <section aria-labelledby="about">
             <h2 id="about" className="section-title mb-4">About the film</h2>
             {m.overview ? <p className="max-w-prose text-[16px] leading-relaxed text-fg/90">{m.overview}</p>
-              : <p className="max-w-prose text-fg-muted">No synopsis yet. Plot summaries come from TMDB and appear once TMDB metadata has been fetched for this catalogue.</p>}
+              : m.metadata_source === 'tmdb'
+                ? <p className="max-w-prose text-fg-muted">TMDB has no English synopsis for this film yet.</p>
+                : <p className="max-w-prose text-fg-muted">No synopsis yet. This film could not be matched on TMDB, or TMDB metadata has not been fetched for this catalogue.</p>}
             <dl className="mt-6 grid max-w-prose grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
               {m.director && <><dt className="text-fg-muted">Director</dt><dd>{m.director}</dd></>}
               {m.cast.length > 0 && <><dt className="text-fg-muted">Cast</dt><dd>{m.cast.slice(0, 6).join(', ')}</dd></>}
@@ -102,13 +110,13 @@ function Ratings({ m }: { m: Movie }) {
   const state = useMovieState(m.id)
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-      {m.rating_mean != null && (
+      {m.rating_mean != null && !m.content_only && (
         <div><p className="font-display text-2xl font-semibold tabular-nums">{m.rating_mean.toFixed(2)}</p>
           <p className="meta">MovieLens audience, {m.rating_count.toLocaleString()} ratings</p></div>
       )}
-      {m.bayes_rating != null && (
+      {m.bayes_rating != null && m.quality_source !== 'none' && (
         <div><p className="font-display text-2xl font-semibold tabular-nums">{m.bayes_rating.toFixed(2)}</p>
-          <p className="meta">Bayesian weighted</p></div>
+          <p className="meta">{m.quality_source === 'tmdb' ? 'Estimated from TMDB votes' : 'Bayesian weighted'}</p></div>
       )}
       {m.tmdb_vote_average != null && (
         <div><p className="font-display text-2xl font-semibold tabular-nums">{m.tmdb_vote_average.toFixed(1)}<span className="text-sm text-fg-muted">/10</span></p>

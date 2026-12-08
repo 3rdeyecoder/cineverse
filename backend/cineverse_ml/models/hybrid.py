@@ -62,7 +62,9 @@ def _minmax(x: np.ndarray, idx: np.ndarray) -> np.ndarray:
 
 class HybridRecommender:
     def __init__(self, content, item_knn, als, popularity_scores: np.ndarray, counts: np.ndarray,
-                 genre_sets: list[set[str]], titles: list[str], cfg: dict, semantic: np.ndarray):
+                 genre_sets: list[set[str]], titles: list[str], cfg: dict, semantic: np.ndarray,
+                 content_only: np.ndarray | None = None, tmdb_votes: np.ndarray | None = None,
+                 formats: dict | None = None):
         self.content, self.item_knn, self.als = content, item_knn, als
         self.pop = popularity_scores
         self.counts = counts
@@ -71,6 +73,11 @@ class HybridRecommender:
         self.cfg = cfg["hybrid"]
         self.semantic = semantic
         self.n = len(popularity_scores)
+        self.standup = (formats or {}).get("standup")
+        if self.standup is None:
+            self.standup = np.zeros(self.n, np.float32)
+        self.content_only = np.asarray(content_only, dtype=bool) if content_only is not None else np.zeros(self.n, bool)
+        self.tmdb_votes = np.asarray(tmdb_votes, dtype=float) if tmdb_votes is not None else np.zeros(self.n)
 
     # ------------------------------------------------------------------ signals
     def signals(self, profile: UserProfile, strategy: str = "hybrid") -> tuple[dict, dict, dict, int]:
@@ -128,6 +135,14 @@ class HybridRecommender:
             allowed[list(excluded)] = False
         if candidate_mask is not None:
             allowed &= candidate_mask
+        # Format gate: stand-up specials are a different kind of watch from comedy films.  Until the user rates or
+        # likes one, confirmed specials are left out and likely ones are down-ranked (never hidden on a guess).
+        eff_all = profile.effective_ratings()
+        likes_standup = any(r >= 3.5 and self.standup[i] >= 0.5 for i, r in eff_all.items())
+        notes = []
+        if not likes_standup and (self.standup == 1.0).any():
+            allowed &= self.standup < 1.0
+            notes.append("Stand-up specials are left out until you rate or like one.")
         # candidate pool: union of the top items of each active signal
         pool_n = self.cfg["candidate_pool"]
         pool: set[int] = set()
@@ -143,6 +158,8 @@ class HybridRecommender:
         norm = {k2: _minmax(s, idx) for k2, s in sig.items()}
         total_w = sum(weights.values()) or 1.0
         score = sum(weights[k2] * norm[k2] for k2 in norm) / total_w
+        if not likes_standup:
+            score = score * np.where(self.standup[idx] == 0.5, 0.6, 1.0)
         contrib = {k2: weights[k2] * norm[k2] / total_w for k2 in norm}
 
         order = self._mmr(idx, score, k, self.cfg["mmr_lambda"]) if diversify else np.argsort(-score)[:k]
@@ -156,7 +173,7 @@ class HybridRecommender:
             if explain:
                 item["explanation"] = self._explain(i, breakdown, evid, eff, top_genres, n_r)
             items.append(item)
-        return {"mode": self.mode(profile), "strategy": strategy, "n_ratings": n_r,
+        return {"mode": self.mode(profile), "strategy": strategy, "n_ratings": n_r, "notes": notes,
                 "weights": {k2: round(v / total_w, 3) for k2, v in weights.items()}, "items": items}
 
     def _mmr(self, idx: np.ndarray, score: np.ndarray, k: int, lam: float) -> list[int]:
@@ -201,6 +218,11 @@ class HybridRecommender:
             elif key == "als":
                 reasons.append({"signal": "als", "text": f"Fits the taste pattern learned from your {n_r} "
                                 f"rating{'s' if n_r != 1 else ''} (matrix factorisation)."})
+            elif key == "popularity" and self.content_only[i]:
+                v = self.tmdb_votes[i]
+                reasons.append({"signal": "popularity", "text": f"Recent release, well reviewed on TMDB "
+                                f"({self.pop[i]:.2f} on the MovieLens scale"
+                                + (f", from {int(v):,} TMDB votes)." if v == v and v > 0 else ").")})
             elif key == "popularity":
                 reasons.append({"signal": "popularity", "text": f"Highly rated by the community: "
                                 f"{self.pop[i]:.2f} weighted average across {int(self.counts[i])} ratings."})

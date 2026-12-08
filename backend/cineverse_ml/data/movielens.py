@@ -201,6 +201,8 @@ def clean(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 
 
 # ----------------------------------------------------------------------------- build
+TMDB_ONLY_ID_OFFSET = 9_000_000   # catalogue id for films that exist only in TMDB = offset + tmdb_id
+
 METADATA_COLUMNS = ["overview", "runtime", "director", "cast", "keywords", "poster_path", "backdrop_path",
                     "original_language", "metadata_source", "tmdb_vote_average", "tmdb_vote_count",
                     "certification"]
@@ -264,19 +266,60 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def add_recent_films(movies: pd.DataFrame, recent: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """Recent releases from TMDB.  A film MovieLens already has (same TMDB id) is flagged `force_include`
+    so it enters the catalogue despite few ratings; any other film is appended as a TMDB-only row."""
+    movies = movies.copy()
+    movies["force_include"] = False
+    movies["catalog_source"] = "movielens"
+    if not recent:
+        return movies, {"recent_films": 0}
+    by_tmdb = {int(t): i for i, t in movies["tmdb_id"].dropna().items()}
+    new_rows, matched = [], 0
+    for m in recent:
+        tid = m.get("tmdb_id")
+        if tid is None:
+            continue
+        if int(tid) in by_tmdb:
+            movies.loc[by_tmdb[int(tid)], "force_include"] = True
+            matched += 1
+            continue
+        new_rows.append({
+            "movie_id": TMDB_ONLY_ID_OFFSET + int(tid), "title": m.get("title") or f"TMDB {tid}",
+            "year": m.get("year"), "genres": list(m.get("genres") or []),
+            "imdb_id": (m.get("imdb_id") or "").removeprefix("tt") or None, "tmdb_id": int(tid),
+            "overview": m.get("overview"), "runtime": m.get("runtime"), "director": m.get("director"),
+            "cast": list(m.get("cast") or []), "keywords": list(m.get("keywords") or []),
+            "poster_path": m.get("poster_path"), "backdrop_path": m.get("backdrop_path"),
+            "original_language": m.get("original_language"), "metadata_source": "tmdb",
+            "tmdb_vote_average": m.get("vote_average"), "tmdb_vote_count": m.get("vote_count"),
+            "certification": m.get("certification"), "force_include": True, "catalog_source": "tmdb",
+        })
+    if new_rows:
+        extra = pd.DataFrame(new_rows)
+        extra["year"] = extra["year"].astype("Int64")
+        extra["tmdb_id"] = extra["tmdb_id"].astype("Int64")
+        movies = pd.concat([movies, extra], ignore_index=True)
+    return movies, {"recent_films": len(recent), "matched_movielens": matched, "added_tmdb_only": len(new_rows)}
+
+
 def build_processed(raw_dir: Path, processed_root: Path, cfg: dict, metadata: dict | None = None,
-                    synthetic: bool = False, metadata_source_note: str = "") -> Path:
+                    synthetic: bool = False, metadata_source_note: str = "",
+                    recent: list[dict] | None = None) -> Path:
     frames = load_raw(raw_dir)
     report = validate(frames)
     if not report.ok:
         raise ValueError("Validation failed:\n  " + "\n  ".join(report.errors))
     cleaned = clean(frames)
     movies = merge_metadata(cleaned["movies"], metadata)
+    movies, recent_stats = add_recent_films(movies, recent or [])
     pop = cfg["popularity"]
     movies, stats = rating_statistics(movies, cleaned["ratings"], pop["min_votes_quantile"], pop["min_votes_floor"])
 
     source_hashes = {p.name: file_sha256(p) for p in sorted(raw_dir.glob("*.csv"))}
     version = f"{raw_dir.name}-{hashlib.sha256(json.dumps(source_hashes, sort_keys=True).encode()).hexdigest()[:8]}"
+    if recent:
+        version += f"-recent{len(recent)}"
     if metadata:
         version += f"-meta{hashlib.sha256(json.dumps(metadata, sort_keys=True, default=str).encode()).hexdigest()[:6]}"
     out = processed_root / version
@@ -296,6 +339,7 @@ def build_processed(raw_dir: Path, processed_root: Path, cfg: dict, metadata: di
         "metadata_source": metadata_source_note or ("none" if not metadata else "provided"),
         "validation": asdict(report),
         "rating_stats": stats,
+        "recent_releases": recent_stats,
         "steps": ["validate", "parse_year_from_title", "split_genres", "dedupe_ratings_keep_latest",
                   "normalise_tags", "merge_metadata", "bayesian_rating"],
     }

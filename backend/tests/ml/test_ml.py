@@ -302,3 +302,43 @@ def test_bundle_lookups_are_cached(bundle):
     assert bundle.genre_sets is bundle.genre_sets
     assert bundle.titles is bundle.titles
     assert bundle.index_of() is bundle.index_of()
+
+
+# ------------------------------------------------------------------ stand-up specials
+def _with_standup(bundle, confirmed, likely=()):
+    import copy
+    b = copy.copy(bundle)
+    su = np.zeros(len(b.catalog), np.float32)
+    su[list(likely)] = 0.5
+    su[list(confirmed)] = 1.0
+    b.formats, b._recommender, b._search = {"standup": su}, None, None
+    return b
+
+
+def test_standup_specials_hidden_until_user_engages(bundle):
+    from cineverse_ml.models.hybrid import UserProfile
+    pop_top = [it["index"] for it in bundle.recommender().recommend(UserProfile(), 20, diversify=False)["items"]]
+    b = _with_standup(bundle, confirmed=pop_top[:5])
+    out = b.recommender().recommend(UserProfile(), 20, diversify=False)
+    assert not set(pop_top[:5]) & {it["index"] for it in out["items"]}
+    assert any("Stand-up" in n for n in out["notes"])
+    liked = b.recommender().recommend(UserProfile(ratings={pop_top[0]: 4.5}), 20, diversify=False)
+    assert liked["notes"] == []                                   # rated a special -> specials allowed again
+
+
+def test_likely_standup_is_downranked_not_hidden(bundle):
+    from cineverse_ml.models.hybrid import UserProfile
+    base = [it["index"] for it in bundle.recommender().recommend(UserProfile(), 30, diversify=False)["items"]]
+    b = _with_standup(bundle, confirmed=[], likely=[base[0]])
+    out = [it["index"] for it in b.recommender().recommend(UserProfile(), 30, diversify=False)["items"]]
+    assert base[0] in out and out.index(base[0]) > 0
+
+
+def test_search_downranks_specials_unless_asked(bundle):
+    res = bundle.search_engine().search("a funny comedy", k=5)
+    top = res["results"][0]["index"]
+    b = _with_standup(bundle, confirmed=[top])
+    res2 = b.search_engine().search("a funny comedy", k=5)
+    assert res2["results"][0]["index"] != top
+    assert "standup" in {k for k, _, _ in __import__("cineverse_ml.dna.themes", fromlist=["x"]).match_query_themes(
+        "some stand up comedy specials")}

@@ -28,6 +28,8 @@ def card(m: Movie) -> dict:
         "rating_count": m.rating_count,
         "top_traits": store.top_traits(i) if i is not None else [],
         "dna_scores": store.dna_scores(i) if i is not None else {},
+        "content_only": m.content_only,
+        "quality_source": m.quality_source,
     }
 
 

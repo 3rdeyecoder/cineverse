@@ -76,6 +76,8 @@ def load(batch: int = 2000, bundle=None) -> None:
                                rating_mean=_none(float(r.rating_mean)) if r.rating_mean == r.rating_mean else None,
                                bayes_rating=float(r.bayes_rating), popularity_pct=float(r.popularity_pct),
                                cluster_id=int(cluster_of[i]) if cluster_of[i] >= 0 else None,
+                               content_only=bool(getattr(r, "content_only", False)),
+                               quality_source=str(getattr(r, "quality_source", "movielens") or "movielens"),
                                search_title=clean_text(r.title)))
             rows_meta.append(dict(movie_id=mid, overview=_none(r.overview), runtime=_none(r.runtime),
                                   director=_none(r.director), cast_names=_list(r.cast), keywords=_list(r.keywords),

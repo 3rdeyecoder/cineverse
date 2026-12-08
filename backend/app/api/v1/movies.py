@@ -155,9 +155,20 @@ def why(movie_id: int, db: DB, m: Models, user: OptionalUser):
             f"{d['label']} ({d['score']:.0%}, {'from the tag genome / viewer tags' if d['provenance'] == 'observed' else 'model estimate'})"
             for d in sorted(dna, key=lambda d: -d["score"])[:3]]})
     cnt = int(b.catalog["rating_count"].iat[i])
-    reasons.append({"type": "community", "details": [
-        f"{float(b.catalog['bayes_rating'].iat[i]):.2f} Bayesian-weighted rating from {cnt:,} MovieLens ratings "
-        f"(top {max(1, math.ceil(100 - float(b.catalog['bayes_rating'].rank(pct=True).iat[i]) * 100))}% of the catalogue)"]})
+    top = max(1, math.ceil(100 - float(b.catalog["bayes_rating"].rank(pct=True).iat[i]) * 100))
+    cat = b.catalog
+    if "content_only" in cat and bool(cat["content_only"].iat[i]):
+        qs = cat["quality_source"].iat[i]
+        votes = cat["tmdb_vote_count"].iat[i]
+        reasons.append({"type": "community", "details": [
+            "Released after the MovieLens data was collected, so it is recommended on its content (plot, cast, "
+            "keywords, genres) rather than on viewing patterns."] + ([
+            f"{float(cat['bayes_rating'].iat[i]):.2f} estimated from {int(votes):,} TMDB votes, calibrated to the "
+            f"MovieLens scale (top {top}% of the catalogue)"] if qs == "tmdb" else [])})
+    else:
+        reasons.append({"type": "community", "details": [
+            f"{float(cat['bayes_rating'].iat[i]):.2f} Bayesian-weighted rating from {cnt:,} MovieLens ratings "
+            f"(top {top}% of the catalogue)"]})
     return {"movie_id": movie_id, "personalized": bool(user), "reasons": reasons}
 
 

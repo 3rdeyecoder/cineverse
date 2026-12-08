@@ -100,6 +100,10 @@ class Movie(Base):
     bayes_rating: Mapped[float | None] = mapped_column(Float)
     popularity_pct: Mapped[float | None] = mapped_column(Float)
     cluster_id: Mapped[int | None] = mapped_column(SmallInteger)
+    # recent releases added from TMDB: no (or too few) MovieLens ratings, recommended on content alone
+    content_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
+    quality_source: Mapped[str] = mapped_column(String(16), default="movielens", server_default="movielens",
+                                                nullable=False)
     search_title: Mapped[str] = mapped_column(String(300), nullable=False)          # lower-cased, accent-free
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     genres: Mapped[list["Genre"]] = relationship(secondary="movie_genres", lazy="selectin", order_by="Genre.name")

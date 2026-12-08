@@ -148,3 +148,29 @@ describe('Teach CINEVERSE your taste', () => {
     expect(await screen.findByText('1 of 5 rated')).toBeInTheDocument()
   })
 })
+
+describe('Rating suggestions', () => {
+  it('replaces a rated suggestion with the next one and lists it under Just rated', async () => {
+    const newUser = { ...ME, stats: { ratings: 0 }, preferences: { ...ME.preferences, onboarding_complete: false } }
+    const films = Array.from({ length: 20 }, (_, i) => movie(i + 1, { title: `Suggestion ${i + 1}` }))
+    const state = { rating: null, liked: false, disliked: false, watched: false, favorite: false, not_interested: false, in_watchlist: false }
+    const calls = mockApi([
+      { match: /auth\/refresh/, method: 'POST', body: { access_token: 't', expires_in: 900, user: newUser } },
+      { match: /recommendations\?strategy=hybrid/, body: { mode: 'cold_start_popular', strategy: 'hybrid', n_ratings: 0, weights: {}, model_version: 'cv-1', items: [] } },
+      { match: /recommendations\/onboarding/, body: { items: films } },
+      { match: /\/movies\/1\/rating/, method: 'PUT', body: { ...state, rating: 4, watched: true } },
+      { match: /\/movies\/\d+\/me/, body: state },
+      { match: /\/users\/me$/, body: { ...newUser, stats: { ratings: 1 } } },
+    ])
+    renderApp(<ForYou />)
+    const first = (await screen.findByRole('link', { name: /^Suggestion 1\b/ })).closest('div.group') as HTMLElement
+    expect(screen.queryByRole('link', { name: /^Suggestion 19\b/ })).not.toBeInTheDocument()   // only 18 shown
+    await userEvent.click(within(first).getByRole('radio', { name: '4 stars' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && /movies\/1\/rating/.test(c.url))).toBe(true))
+    expect(await screen.findByRole('link', { name: /^Suggestion 19\b/ }, { timeout: 3000 })).toBeInTheDocument()
+    const cards = Array.from(document.querySelectorAll('div.group')).map((e) => e.textContent ?? '')
+    expect(cards.some((t) => /Suggestion 1\b/.test(t))).toBe(false)
+    expect(screen.getByText(/Just rated/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Suggestion 1 4★/ })).toHaveAttribute('href', '/movie/1')
+  })
+})
