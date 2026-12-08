@@ -340,3 +340,40 @@ def test_cors_origins_env_formats(monkeypatch, tmp_path, raw, expected):
     env.write_text(f"CORS_ORIGINS={raw}\n")
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     assert Settings(_env_file=env).cors_origins == expected
+
+
+@pytest.mark.parametrize("raw", ["postgres://u:p@h:5432/db", "postgresql://u:p@h:5432/db",
+                                 "postgresql+psycopg://u:p@h:5432/db"])
+def test_database_url_from_hosting_providers(raw):
+    from app.core.config import Settings
+    assert Settings(database_url=raw, _env_file=None).database_url == "postgresql+psycopg://u:p@h:5432/db"
+
+
+def test_model_download_verifies_checksum(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import tarfile
+    import threading
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from app.services.model_store import download_model
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        payload = b"cv-test"
+        info = tarfile.TarInfo("artifacts/CURRENT")
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    (tmp_path / "srv").mkdir()
+    (tmp_path / "srv" / "m.tar.gz").write_bytes(data.getvalue())
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(tmp_path / "srv")))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/m.tar.gz"
+    monkeypatch.setenv("CINEVERSE_DATA_DIR", str(tmp_path / "data"))
+    try:
+        with pytest.raises(RuntimeError, match="MODEL_SHA256"):
+            download_model(url, "0" * 64)
+        assert not (tmp_path / "data" / "artifacts" / "CURRENT").exists()
+        download_model(url, hashlib.sha256(data.getvalue()).hexdigest())
+        assert (tmp_path / "data" / "artifacts" / "CURRENT").read_text() == "cv-test"
+    finally:
+        srv.shutdown()

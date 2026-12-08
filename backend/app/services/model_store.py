@@ -91,7 +91,52 @@ class ModelStore:
 store = ModelStore()
 
 
+def download_model(url: str, sha256: str | None = None) -> None:
+    """Fetch a packaged model (tar.gz of data/artifacts/<version> + experiments) into the data directory."""
+    import hashlib
+    import tarfile
+    import tempfile
+    import httpx
+    from cineverse_ml.config import get_paths
+    paths = get_paths()
+    log.info(f"downloading model from {url}")
+    h = hashlib.sha256()
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tmp:
+        with httpx.stream("GET", url, follow_redirects=True, timeout=300) as r:
+            r.raise_for_status()
+            for chunk in r.iter_bytes(1 << 20):
+                tmp.write(chunk)
+                h.update(chunk)
+        tmp_path = tmp.name
+    if sha256 and h.hexdigest() != sha256.lower():
+        raise RuntimeError("downloaded model does not match MODEL_SHA256")
+    with tarfile.open(tmp_path) as tar:
+        tar.extractall(paths.root, filter="data")      # 'data' filter blocks path traversal
+    Path(tmp_path).unlink(missing_ok=True)
+    log.info("model downloaded")
+
+
+def ensure_catalog_loaded() -> None:
+    """Upsert the catalogue if the database has not registered the active model version yet."""
+    from sqlalchemy import select
+    from app.db.models import ModelVersion
+    from app.db.session import get_sessionmaker
+    with get_sessionmaker()() as db:
+        active = db.scalar(select(ModelVersion).where(ModelVersion.version == store.bundle.version,
+                                                      ModelVersion.is_active.is_(True)))
+    if active is None:
+        from scripts.load_catalog import load
+        log.info("loading catalogue into the database (first start for this model version)")
+        load(bundle=store.bundle)
+
+
 def init_models() -> None:
     s = get_settings()
-    if s.load_model_on_startup:
-        store.load(s.model_dir)
+    if not s.load_model_on_startup:
+        return
+    from cineverse_ml.config import get_paths
+    if s.model_url and not (get_paths().artifacts / "CURRENT").exists():
+        download_model(s.model_url, s.model_sha256)
+    store.load(s.model_dir)
+    if store.ready and s.auto_load_catalog:
+        ensure_catalog_loaded()

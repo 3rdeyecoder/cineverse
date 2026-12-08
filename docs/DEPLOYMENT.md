@@ -48,7 +48,20 @@ Put a TLS-terminating reverse proxy (Caddy, Traefik, a cloud load balancer) in f
 - Backups: see `docs/DATABASE.md`.
 - Retraining: run the `pipeline` service, then `load_catalog`, then restart `api` (new bundle is picked up from `data/artifacts/CURRENT`).
 
-### Frontend-only hosting (e.g. Vercel) + separate API
+### Vercel (website) + Railway (API + PostgreSQL)
+How it fits together: Vercel serves the React build and **proxies `/api/*` to Railway** (`frontend/vercel.json`), so the browser only ever talks to the Vercel domain and the refresh cookie stays first-party. No CORS or custom domain is needed. Railway builds `backend/Dockerfile` (`backend/railway.json`).
+
+1. **Package the trained model** (on the machine where you trained):
+   `cd backend && python -m scripts.package_model` prints the archive path and `MODEL_SHA256`.
+   Upload it as a GitHub release asset: `gh release create model-v1 <archive> --title "Model v1" --notes "Trained model"`.
+2. **Railway**: New Project → Deploy from GitHub repo → set the service **Root Directory** to `backend`. Add a **PostgreSQL** database. On the API service set the variables
+   `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `ENVIRONMENT=production`, `JWT_SECRET=<48+ random chars>`, `COOKIE_SECURE=true`, `AUTO_LOAD_CATALOG=true`, `MODEL_URL=<release asset URL>`, `MODEL_SHA256=<from step 1>`, `FRONTEND_URL=https://<your-app>.vercel.app`, `CORS_ORIGINS=https://<your-app>.vercel.app`.
+   Give the service at least 2 GB of memory and generate a public domain.
+   On first boot the API downloads and verifies the model, runs migrations and loads the catalogue (about 1 minute). `/api/v1/health/ready` turns green when done.
+3. **Vercel**: put the Railway domain into `frontend/vercel.json` (the `/api/:path*` rewrite), push, then import the repo in Vercel with **Root Directory** `frontend`.
+4. **New model**: retrain locally, package, upload as a new release, update `MODEL_URL` / `MODEL_SHA256` on Railway and redeploy. The new version is detected and loaded into the database automatically.
+
+### Frontend-only hosting (e.g. Vercel) + separate API on your own domain
 Build with `VITE_API_BASE=https://api.example.com/api/v1 npm run build`, serve `dist/`, set the API's `CORS_ORIGINS` and `FRONTEND_URL` to the site origin, and set `COOKIE_DOMAIN` so the refresh cookie is shared (both must be on the same registrable domain for SameSite=Lax cookies).
 
 ## Licensing reminders

@@ -123,3 +123,28 @@ describe('Login', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password')
   })
 })
+
+describe('Teach CINEVERSE your taste', () => {
+  it('lets a new user search for a film they have seen and rate it', async () => {
+    const newUser = { ...ME, stats: { ratings: 0 }, preferences: { ...ME.preferences, onboarding_complete: false } }
+    const calls = mockApi([
+      { match: /auth\/refresh/, method: 'POST', body: { access_token: 't', expires_in: 900, user: newUser } },
+      { match: /recommendations\?strategy=hybrid/, body: { mode: 'cold_start_popular', strategy: 'hybrid', n_ratings: 0, weights: {}, model_version: 'cv-1', items: [] } },
+      { match: /recommendations\/onboarding/, body: { items: [movie(1, { title: 'Titanic' })] } },
+      { match: /\/movies\?q=friday/, body: { items: [movie(42, { title: 'Friday', year: 1995, genres: ['Comedy'] })], total: 1 } },
+      { match: /\/movies\/42\/me/, body: { rating: null, liked: false, disliked: false, watched: false, favorite: false, not_interested: false, in_watchlist: false } },
+      { match: /\/movies\/1\/me/, body: { rating: null, liked: false, disliked: false, watched: false, favorite: false, not_interested: false, in_watchlist: false } },
+      { match: /\/movies\/42\/rating/, method: 'PUT', body: { rating: 4.5, liked: false, disliked: false, watched: true, favorite: false, not_interested: false, in_watchlist: false } },
+      { match: /\/users\/me$/, body: { ...newUser, stats: { ratings: 1 } } },
+    ])
+    renderApp(<ForYou />)
+    expect(await screen.findByRole('heading', { name: 'Teach CINEVERSE your taste' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /^Titanic/ })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText("Search for a film you've seen"), 'friday')
+    expect(await screen.findByText('Results for “friday”')).toBeInTheDocument()
+    const card = (await screen.findByRole('link', { name: /^Friday/ })).closest('div.group') as HTMLElement
+    await userEvent.click(within(card).getByRole('radio', { name: '4.5 stars' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && /movies\/42\/rating/.test(c.url))?.body).toEqual({ rating: 4.5 }))
+    expect(await screen.findByText('1 of 5 rated')).toBeInTheDocument()
+  })
+})

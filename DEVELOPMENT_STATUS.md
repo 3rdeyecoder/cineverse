@@ -32,6 +32,7 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Auth: Argon2id, JWT access tokens in memory, rotating HttpOnly refresh cookies with reuse detection, reset flow, change password, export, delete
 
 ## Recent changes
+- **Onboarding search + performance (2026-12-08).** "Teach CINEVERSE your taste" now has title search, a 5-step progress bar, and a "Rate more films" button after onboarding. Fixed two bugs found while testing it: (1) `/recommendations/onboarding` took ~40 s because bundle lookups (`genre_sets`, `titles`, `index_of`) were rebuilt on every access inside loops; now cached (0.03 s); (2) small star ratings jumped ~10 px on hover because the "Not rated" label wrapped, so clicks missed; the label now has a fixed single-line width.
 - **Themes in search (2026-12-08).** Bug report: "black film 90s old comedy" returned *Black Cat, White Cat* and generic comedies because "black" was matched as a word. Added 15 evidence-grounded themes (`dna/themes.py`); the query now returns *Friday*, *House Party*, *Boomerang*, *Life*, *CB4*, *The Players Club*… with the viewer tags that justify each. "black comedy" is read as Black-cinema comedy with a notice pointing to "dark comedy" for dark humour.
 - `.env` parsing fixes: CLI reads `backend/.env`; `CORS_ORIGINS` accepts plain comma-separated values.
 
@@ -48,8 +49,8 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Vite warns that the chart chunk is > 400 kB (code-split already; acceptable).
 
 ## Test results (latest run)
-- `pytest`: **55 passed** (ML 25, API 30) against PostgreSQL 16, ~26 s
-- `vitest`: **9 passed**
+- `pytest`: **60 passed** against PostgreSQL 16, ~26 s
+- `vitest`: **10 passed**
 - Playwright `journey.spec.ts`: **2 passed** (desktop 1440×900 and Pixel 7) against the real ml-latest stack
 - Frontend type-check (`tsc -b`) and production build: clean
 

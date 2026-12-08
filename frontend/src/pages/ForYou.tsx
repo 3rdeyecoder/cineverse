@@ -1,15 +1,15 @@
 import clsx from 'clsx'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bookmark, EyeOff, Compass, RefreshCw } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { Bookmark, EyeOff, Compass, RefreshCw, Search, Star, X } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DnaStrip } from '../components/dna'
 import { MovieCard, Poster, ScoreBreakdown } from '../components/movies'
 import { EmptyState, ErrorNote, Segmented, Skeleton, StarRating, useToast } from '../components/ui'
 import { RequireAuth } from '../components/RequireAuth'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { useMovieActions, useOnboarding, useRecommendations } from '../lib/queries'
+import { useMovieActions, useMovieState, useOnboarding, useRecommendations } from '../lib/queries'
 import type { MovieCard as Movie, Recommendation, RecResponse } from '../lib/types'
 
 const GENRES = ['Action', 'Adventure', 'Animation', 'Children', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Fantasy',
@@ -31,6 +31,7 @@ function ForYouInner() {
   const [strategy, setStrategy] = useState('hybrid')
   const { data, isLoading, error, refetch, isFetching } = useRecommendations(strategy)
   const needsOnboarding = (user?.stats.ratings ?? 0) < 5 && !user?.preferences.onboarding_complete
+  const [teachOpen, setTeachOpen] = useState(false)
   return (
     <div className="space-y-10">
       <header className="flex flex-wrap items-end justify-between gap-6">
@@ -42,13 +43,18 @@ function ForYouInner() {
           <Segmented label="Recommendation method" value={strategy} onChange={setStrategy} options={[
             { value: 'hybrid', label: 'Blended' }, { value: 'content', label: 'Similar content' },
             { value: 'collaborative', label: 'Similar viewers' }, { value: 'popular', label: 'Popular' }]} />
+          {!needsOnboarding && (
+            <button className="btn-ghost px-4 py-2" aria-expanded={teachOpen} onClick={() => setTeachOpen((o) => !o)}>
+              <Star className="h-4 w-4" /> Rate more films
+            </button>
+          )}
           <button className="btn-quiet p-2.5" aria-label="Refresh recommendations" onClick={() => refetch()}>
             <RefreshCw className={clsx('h-4 w-4', isFetching && 'animate-spin')} />
           </button>
         </div>
       </header>
 
-      {needsOnboarding && <Onboarding />}
+      {(needsOnboarding || teachOpen) && <Onboarding onClose={needsOnboarding ? undefined : () => setTeachOpen(false)} />}
 
       {error && <ErrorNote error={error} retry={refetch} />}
       {isLoading ? <ListSkeleton /> : data && (
@@ -99,11 +105,25 @@ function RecRow({ r, rank }: { r: Recommendation; rank: number }) {
   )
 }
 
-function Onboarding() {
+function useDebounced<T>(value: T, ms = 300) {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
+  return v
+}
+
+function Onboarding({ onClose }: { onClose?: () => void }) {
   const { user, setUser } = useAuth()
   const qc = useQueryClient()
   const [genres, setGenres] = useState<string[]>(user?.preferences.favorite_genres ?? [])
+  const [text, setText] = useState('')
+  const q = useDebounced(text.trim())
   const { data, isLoading } = useOnboarding(genres)
+  const found = useQuery({
+    queryKey: ['title-search', q],
+    enabled: q.length >= 2,
+    queryFn: () => api<{ items: Movie[]; total: number }>(`/movies?q=${encodeURIComponent(q)}&sort=relevance&page_size=12`),
+    placeholderData: (prev) => prev,
+  })
   const toast = useToast()
   const saveGenres = async (next: string[]) => {
     setGenres(next)
@@ -111,19 +131,49 @@ function Onboarding() {
     if (me) setUser(me)
     qc.invalidateQueries({ queryKey: ['recs'] })
   }
+  const rated = user?.stats.ratings ?? 0
+  const searching = q.length >= 2
   return (
-    <section className="rounded-3xl border border-violet/30 bg-gradient-to-br from-violet/10 via-ink-900 to-ink-900 p-6 sm:p-8">
-      <h2 className="font-display text-2xl font-semibold">Teach CINEVERSE your taste</h2>
-      <p className="mt-2 max-w-2xl text-fg-muted">Pick genres you enjoy, then rate any films you've seen. Five ratings are enough for the first personal recommendations.</p>
-      <div className="mt-5 flex flex-wrap gap-2">
+    <section aria-labelledby="teach-h" className="rounded-3xl border border-violet/30 bg-gradient-to-br from-violet/10 via-ink-900 to-ink-900 p-6 sm:p-8">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="teach-h" className="font-display text-2xl font-semibold">Teach CINEVERSE your taste</h2>
+          <p className="mt-2 max-w-2xl text-fg-muted">Search for films you've seen, or rate the suggestions below. Pick a few genres too. Five ratings unlock your first personal recommendations.</p>
+        </div>
+        {onClose && <button className="btn-quiet p-2" aria-label="Close" onClick={onClose}><X className="h-4 w-4" /></button>}
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-2" aria-label="Favourite genres">
         {GENRES.map((g) => (
           <button key={g} aria-pressed={genres.includes(g)} className={clsx('chip', genres.includes(g) && 'chip-on')}
             onClick={() => saveGenres(genres.includes(g) ? genres.filter((x) => x !== g) : [...genres, g]).catch((e) => toast('error', e.message))}>{g}</button>
         ))}
       </div>
-      <p className="mt-6 text-sm text-fg-muted">You've rated {user?.stats.ratings ?? 0} of 5.</p>
-      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
-        {isLoading ? Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3]" />)
+
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
+          <label htmlFor="teach-search" className="sr-only">Search for a film you've seen</label>
+          <input id="teach-search" type="search" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
+            placeholder="Search a film you've seen, e.g. Friday" className="field py-2.5 pl-10" />
+        </div>
+        <div className="flex items-center gap-3 text-sm text-fg-muted" aria-live="polite">
+          <span className="flex gap-1" aria-hidden>
+            {Array.from({ length: 5 }).map((_, i) => <span key={i} className={clsx('h-1.5 w-5 rounded-full', i < rated ? 'bg-lilac' : 'bg-ink-700')} />)}
+          </span>
+          {rated >= 5 ? `${rated} ratings: personal recommendations are on` : `${rated} of 5 rated`}
+        </div>
+      </div>
+
+      <p className="mt-6 text-sm text-fg-muted">
+        {searching ? (found.isFetching && !found.data ? 'Searching…' : `Results for “${q}”`) : 'Well-known films from across the catalogue'}
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+        {searching ? (
+          found.data?.items.length
+            ? found.data.items.map((m) => <QuickRate key={m.id} m={m} />)
+            : !found.isFetching && <p className="col-span-full text-sm text-fg-muted">No films match “{q}”. Check the spelling or try part of the title. Films with fewer than 20 MovieLens ratings aren't in the catalogue.</p>
+        ) : isLoading ? Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3]" />)
           : data?.items.slice(0, 18).map((m) => <QuickRate key={m.id} m={m} />)}
       </div>
     </section>
@@ -131,15 +181,21 @@ function Onboarding() {
 }
 
 function QuickRate({ m }: { m: Movie }) {
-  const [v, setV] = useState<number | null>(null)
+  const state = useMovieState(m.id)
+  const [v, setV] = useState<number | null | undefined>(undefined)
   const { rate } = useMovieActions(m.id)
   const { user, setUser } = useAuth()
+  const toast = useToast()
+  const value = v === undefined ? state.data?.rating ?? null : v
   return (
     <MovieCard m={m} footer={
       <div className="mt-2">
-        <StarRating size={18} value={v} disabled={rate.isPending} onChange={(x) => {
+        <StarRating size={18} value={value} disabled={rate.isPending} onChange={(x) => {
           setV(x)
-          rate.mutate(x, { onSuccess: async () => { if (user) setUser(await api('/users/me')) } })
+          rate.mutate(x, {
+            onSuccess: async () => { if (user) setUser(await api('/users/me')) },
+            onError: (e) => { setV(undefined); toast('error', e.message) },
+          })
         }} />
       </div>} />
   )

@@ -31,6 +31,21 @@ class Settings(BaseSettings):
     rate_limit_default_per_minute: int = 240
     log_level: str = "INFO"
     load_model_on_startup: bool = True
+    # Hosted deployments: download a packaged model (scripts/package_model.py) when none is on disk
+    model_url: str | None = None
+    model_sha256: str | None = None
+    # Load the catalogue into PostgreSQL on start-up when the active model version is not registered yet
+    auto_load_catalog: bool = False
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _driver(cls, v):
+        # Railway / Render / Heroku hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the psycopg driver
+        if isinstance(v, str):
+            for prefix in ("postgres://", "postgresql://"):
+                if v.startswith(prefix):
+                    return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -63,16 +63,24 @@ class ModelBundle:
     _search: object = None
 
     # convenience -------------------------------------------------------------
+    # Derived lookups are built once and cached: they are read inside per-request loops, and
+    # rebuilding a 23k-element list on every access made /recommendations/onboarding take ~40 s.
     @property
     def titles(self) -> list[str]:
-        return self.catalog["title"].tolist()
+        if getattr(self, "_titles", None) is None:
+            self._titles = self.catalog["title"].tolist()
+        return self._titles
 
     @property
     def genre_sets(self) -> list[set[str]]:
-        return [set(g) for g in self.catalog["genres"]]
+        if getattr(self, "_genre_sets", None) is None:
+            self._genre_sets = [set(g) for g in self.catalog["genres"]]
+        return self._genre_sets
 
     def index_of(self) -> dict[int, int]:
-        return {int(m): i for i, m in enumerate(self.catalog["movie_id"])}
+        if getattr(self, "_index", None) is None:
+            self._index = {int(m): i for i, m in enumerate(self.catalog["movie_id"])}
+        return self._index
 
     def recommender(self) -> HybridRecommender:
         if self._recommender is None:
@@ -94,8 +102,8 @@ class ModelBundle:
 
     def __getstate__(self):
         state = dict(self.__dict__)
-        state["_recommender"] = None
-        state["_search"] = None
+        for k in ("_recommender", "_search", "_titles", "_genre_sets", "_index"):
+            state[k] = None
         return state
 
 

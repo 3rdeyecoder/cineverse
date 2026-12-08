@@ -6,6 +6,7 @@ backend/.env
 data/raw/
 data/processed/
 data/artifacts/
+data/release/
 !data/.gitkeep
 # python
 __pycache__/

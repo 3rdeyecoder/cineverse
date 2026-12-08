@@ -186,8 +186,8 @@ Versioned REST under `/api/v1` with Pydantic validation, typed responses, consis
 ## Testing
 
 ```bash
-cd backend && python -m pytest -q          # 55 tests: ML + API on a real PostgreSQL test database
-cd frontend && npx vitest run              # 9 component tests
+cd backend && python -m pytest -q          # 60 tests: ML + API on a real PostgreSQL test database
+cd frontend && npx vitest run              # 10 component tests
 cd frontend && npx playwright test         # core journey e2e, desktop + mobile (API must be running)
 ```
 

@@ -41,8 +41,8 @@ def _list(v):
     return out or None
 
 
-def load(batch: int = 2000) -> None:
-    bundle = load_bundle()
+def load(batch: int = 2000, bundle=None) -> None:
+    bundle = bundle or load_bundle()
     paths = get_paths()
     cat = bundle.catalog
     Session = get_sessionmaker()

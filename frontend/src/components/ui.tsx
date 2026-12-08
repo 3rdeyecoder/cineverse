@@ -112,10 +112,11 @@ export function StarRating({ value, onChange, size = 26, disabled }: {
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const shown = hover ?? value ?? 0
+  const compact = size < 22
   const set = (v: number) => onChange?.(v === value ? null : v)
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex" role="radiogroup" aria-label="Your rating" onMouseLeave={() => setHover(null)}
+    <div className={clsx('flex items-center', compact ? 'gap-2' : 'gap-3')}>
+      <div className="flex shrink-0" role="radiogroup" aria-label="Your rating" onMouseLeave={() => setHover(null)}
         onKeyDown={(e) => {
           if (!onChange || disabled) return
           if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); set(Math.min(5, (value ?? 0) + 0.5)) }
@@ -140,7 +141,11 @@ export function StarRating({ value, onChange, size = 26, disabled }: {
           )
         })}
       </div>
-      <span className="w-14 text-sm tabular-nums text-fg-muted">{shown ? `${shown.toFixed(1)}` : 'Not rated'}</span>
+      {/* fixed width and a single line: if this label changed height on hover, the stars would jump
+          out from under the pointer and the click would miss (found in the onboarding search) */}
+      <span className={clsx('whitespace-nowrap tabular-nums text-fg-muted', compact ? 'w-7 text-xs' : 'w-20 text-sm')}>
+        {shown ? shown.toFixed(1) : compact ? '' : 'Not rated'}
+      </span>
     </div>
   )
 }

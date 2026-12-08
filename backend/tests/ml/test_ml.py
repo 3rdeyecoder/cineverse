@@ -295,3 +295,10 @@ def test_search_with_themes_filters_and_explains(bundle):
     assert {r["index"] for r in res["results"]} <= set(tagged)
     assert all('viewers tagged it "african american"' in r["explanation"][0] for r in res["results"])
     assert any("Showing only films with Black cinema evidence" in n for n in res["notices"])
+
+
+def test_bundle_lookups_are_cached(bundle):
+    """Regression: genre_sets/titles/index were rebuilt on every access (40 s onboarding endpoint)."""
+    assert bundle.genre_sets is bundle.genre_sets
+    assert bundle.titles is bundle.titles
+    assert bundle.index_of() is bundle.index_of()
