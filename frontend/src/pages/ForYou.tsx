@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bookmark, EyeOff, Compass, RefreshCw, Search, Star, X } from 'lucide-react'
+import { Bookmark, EyeOff, Compass, Plus, RefreshCw, Search, Shuffle, Star, Undo2, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DnaStrip } from '../components/dna'
 import { MovieCard, Poster, ScoreBreakdown } from '../components/movies'
@@ -119,21 +119,41 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
   const [text, setText] = useState('')
   const q = useDebounced(text.trim())
   const [round, setRound] = useState(0)
-  const { data, isLoading, isFetching } = useOnboarding(genres, round)
+  const [seed, setSeed] = useState(0)
+  const [pageSize, setPageSize] = useState(18)
+  // films marked "haven't seen": kept in this browser so they don't come back after a reload.
+  // They aren't sent to the server as a dislike, so they still count for recommendations.
+  const unseenKey = `cv-unseen-${user?.id ?? 'anon'}`
+  const [unseen, setUnseen] = useState<number[]>(() => {
+    try { return JSON.parse(localStorage.getItem(unseenKey) ?? '[]') } catch { return [] }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(unseenKey, JSON.stringify(unseen.slice(-400))) } catch { /* storage unavailable */ }
+  }, [unseen, unseenKey])
+  const { data, isLoading, isFetching } = useOnboarding(genres, round, seed, unseen)
   // films rated in this session: they leave the suggestions and appear under "Just rated"
   const [done, setDone] = useState<{ id: number; title: string; rating: number }[]>([])
   const [leaving, setLeaving] = useState<Set<number>>(new Set())
-  const doneIds = new Set(done.map((d) => d.id))
-  const remaining = (data?.items ?? []).filter((m) => !doneIds.has(m.id))
-  const visible = remaining.slice(0, 18)
+  const [lastSkipped, setLastSkipped] = useState<Movie | null>(null)
+  const hidden = new Set([...done.map((d) => d.id), ...unseen])
+  const remaining = (data?.items ?? []).filter((m) => !hidden.has(m.id))
+  const visible = remaining.slice(0, pageSize)
+  const used = done.length + unseen.length
   const [requestedAt, setRequestedAt] = useState(-1)
   useEffect(() => {
-    // running low on unrated suggestions: ask for a fresh batch (the server skips films already rated)
-    if (data && !isFetching && remaining.length < 24 && data.items.length >= 48 && requestedAt !== done.length) {
-      setRequestedAt(done.length)
+    // running low on suggestions: ask for a fresh batch (the server skips rated and unseen films)
+    if (data && !isFetching && remaining.length < pageSize + 6 && data.items.length >= 48 && requestedAt !== used) {
+      setRequestedAt(used)
       setRound((r) => r + 1)
     }
-  }, [data, isFetching, remaining.length, done.length, requestedAt])
+  }, [data, isFetching, remaining.length, pageSize, used, requestedAt])
+  const fadeOut = (id: number, then: () => void) => {
+    setLeaving((prev) => new Set(prev).add(id))
+    window.setTimeout(() => {
+      then()
+      setLeaving((prev) => { const n = new Set(prev); n.delete(id); return n })
+    }, 700)
+  }
   const recordRating = (m: Movie, v: number | null, fromSuggestions: boolean) => {
     if (v === null) {
       setDone((prev) => prev.filter((d) => d.id !== m.id))
@@ -141,11 +161,27 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
     }
     const add = () => setDone((prev) => [{ id: m.id, title: m.title, rating: v }, ...prev.filter((d) => d.id !== m.id)])
     if (!fromSuggestions) return add()
+    fadeOut(m.id, add)
+  }
+  const markUnseen = (m: Movie) => {
+    setLastSkipped(m)
     setLeaving((prev) => new Set(prev).add(m.id))
     window.setTimeout(() => {
-      add()
+      setUnseen((prev) => [...prev.filter((x) => x !== m.id), m.id])
       setLeaving((prev) => { const n = new Set(prev); n.delete(m.id); return n })
-    }, 700)
+    }, 250)
+  }
+  const undoUnseen = () => {
+    if (!lastSkipped) return
+    setUnseen((prev) => prev.filter((x) => x !== lastSkipped.id))
+    setLastSkipped(null)
+  }
+  const shuffle = () => {
+    setSeed(Math.floor(Math.random() * 1_000_000) + 1)
+    setRound(0)
+    setRequestedAt(-1)
+    setPageSize(18)
+    setLastSkipped(null)
   }
   const found = useQuery({
     queryKey: ['title-search', q],
@@ -194,9 +230,24 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
-      <p className="mt-6 text-sm text-fg-muted">
-        {searching ? (found.isFetching && !found.data ? 'Searching…' : `Results for “${q}”`) : 'Well-known films from across the catalogue'}
-      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">
+          {searching ? (found.isFetching && !found.data ? 'Searching…' : `Results for “${q}”`)
+            : 'Well-known films from across the catalogue. Skip any you haven\'t seen.'}
+        </p>
+        {!searching && (
+          <div className="flex items-center gap-2">
+            {lastSkipped && (
+              <button className="btn-quiet text-sm" onClick={undoUnseen}>
+                <Undo2 className="h-4 w-4" aria-hidden /> Bring back {lastSkipped.title}
+              </button>
+            )}
+            <button className="btn-ghost text-sm" onClick={shuffle} disabled={isFetching}>
+              <Shuffle className={clsx('h-4 w-4', isFetching && 'animate-spin')} aria-hidden /> Shuffle
+            </button>
+          </div>
+        )}
+      </div>
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
         {searching ? (
           found.data?.items.length
@@ -204,10 +255,17 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
             : !found.isFetching && <p className="col-span-full text-sm text-fg-muted">No films match “{q}”. Check the spelling or try part of the title. Films with fewer than 20 MovieLens ratings aren't in the catalogue.</p>
         ) : isLoading ? Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3]" />)
           : visible.map((m) => <QuickRate key={m.id} m={m} leaving={leaving.has(m.id)}
-              onRated={(v) => recordRating(m, v, true)} />)}
+              onRated={(v) => recordRating(m, v, true)} onUnseen={() => markUnseen(m)} />)}
       </div>
+      {!searching && !isLoading && remaining.length > visible.length && (
+        <div className="mt-6 flex justify-center">
+          <button className="btn-ghost" onClick={() => setPageSize((n) => n + 12)}>
+            <Plus className="h-4 w-4" aria-hidden /> Show 12 more
+          </button>
+        </div>
+      )}
       {!searching && !isLoading && visible.length === 0 && (
-        <p className="mt-3 text-sm text-fg-muted">You've rated every suggestion for these genres. Try other genres or search for a title.</p>
+        <p className="mt-3 text-sm text-fg-muted">You've been through every suggestion for these genres. Shuffle, try other genres or search for a title.</p>
       )}
       {done.length > 0 && (
         <div className="mt-8 border-t border-ink-700/60 pt-5">
@@ -227,7 +285,7 @@ function Onboarding({ onClose }: { onClose?: () => void }) {
   )
 }
 
-function QuickRate({ m, onRated, leaving }: { m: Movie; onRated?: (v: number | null) => void; leaving?: boolean }) {
+function QuickRate({ m, onRated, onUnseen, leaving }: { m: Movie; onRated?: (v: number | null) => void; onUnseen?: () => void; leaving?: boolean }) {
   const state = useMovieState(m.id)
   const [v, setV] = useState<number | null | undefined>(undefined)
   const { rate } = useMovieActions(m.id)
@@ -246,6 +304,10 @@ function QuickRate({ m, onRated, leaving }: { m: Movie; onRated?: (v: number | n
             onError: (e) => { setV(undefined); toast('error', e.message) },
           })
         }} />
+        {onUnseen && value == null && (
+          <button className="mt-1.5 text-xs text-fg-faint underline-offset-2 hover:text-fg-muted hover:underline"
+            onClick={onUnseen}>Haven't seen it</button>
+        )}
       </div>} />
     </div>
   )

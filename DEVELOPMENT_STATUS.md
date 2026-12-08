@@ -32,6 +32,7 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Auth: Argon2id, JWT access tokens in memory, rotating HttpOnly refresh cookies with reuse detection, reset flow, change password, export, delete
 
 ## Recent changes
+- **Skip, shuffle and show more in onboarding (2026-12-08).** Each suggestion has a "Haven't seen it" link that swaps it for another film (one-step undo). These are stored in the browser per user and sent as `skip` so they don't return; they are not treated as dislikes. **Shuffle** passes a random `seed`, which reshuffles within popularity tiers of 40 per cluster so suggestions stay well known. **Show 12 more** grows the grid.
 - **Rate-and-replace onboarding (2026-12-08).** Rating a suggestion moves it to a "Just rated" row (tap to change) and the next suggestion takes its place; the server skips films the user already rated, liked, disliked or dismissed, refills in batches of 48, mixes in recent releases and leaves out stand-up specials.
 - **Recent releases, TMDB robustness, stand-up gate, evidence-weighted similarity (2026-12-08).**
   - `enrich-tmdb` now resolves films by link → IMDb id → title+year search, falls back to English translations for missing synopses, records results in `data/raw/tmdb/resolved.json`, and prints a coverage report.
@@ -55,7 +56,7 @@ _Last updated: 2026-12-08. Data: MovieLens `ml-latest` (real). Metadata: TMDB no
 - Vite warns that the chart chunk is > 400 kB (code-split already; acceptable).
 
 ## Test results (latest run)
-- `pytest`: **70 passed** against PostgreSQL 16, ~26 s
+- `pytest`: **71 passed** against PostgreSQL 16, ~26 s
 - `vitest`: **11 passed**
 - Playwright `journey.spec.ts`: **2 passed** (desktop 1440×900 and Pixel 7) against the real ml-latest stack
 - Frontend type-check (`tsc -b`) and production build: clean

@@ -387,3 +387,17 @@ def test_onboarding_skips_rated_films(user):
         c.put(f"{API}/movies/{mid}/rating", json={"rating": 4})
     again = [m["id"] for m in c.get(f"{API}/recommendations/onboarding", params={"limit": 12}).json()["items"]]
     assert not set(rated) & set(again) and len(again) == 12
+
+
+def test_onboarding_skip_and_shuffle(user):
+    c, _, _ = user
+    url = f"{API}/recommendations/onboarding"
+    base = [m["id"] for m in c.get(url, params={"limit": 12}).json()["items"]]
+    skipped = base[:3]
+    after = [m["id"] for m in c.get(url, params={"limit": 12, "skip": ",".join(map(str, skipped))}).json()["items"]]
+    assert not set(skipped) & set(after) and len(after) == 12
+    s1 = [m["id"] for m in c.get(url, params={"limit": 12, "seed": 7}).json()["items"]]
+    s1b = [m["id"] for m in c.get(url, params={"limit": 12, "seed": 7}).json()["items"]]
+    s2 = [m["id"] for m in c.get(url, params={"limit": 12, "seed": 8}).json()["items"]]
+    assert s1 == s1b and len(s2) == 12
+    assert s1 != base or s2 != base

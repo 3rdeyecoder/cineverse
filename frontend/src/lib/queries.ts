@@ -65,10 +65,18 @@ export function useRecommendations(strategy: string) {
   })
 }
 /** `round` changes when the client wants a fresh batch (the server skips films the user already rated). */
-export const useOnboarding = (genres: string[], round = 0) =>
+/** Onboarding suggestions. `seed` > 0 shuffles; `skip` (films marked "haven't seen") is sent with
+ * each fetch but is not part of the key, so marking a film doesn't refetch on its own. */
+export const useOnboarding = (genres: string[], round = 0, seed = 0, skip: number[] = []) =>
   useQuery({
-    queryKey: ['onboarding', genres.join(','), round],
-    queryFn: () => api<{ items: MovieCard[] }>(`/recommendations/onboarding?limit=48${genres.length ? `&genres=${encodeURIComponent(genres.join(','))}` : ''}`),
+    queryKey: ['onboarding', genres.join(','), round, seed],
+    queryFn: () => {
+      const p = new URLSearchParams({ limit: '48' })
+      if (genres.length) p.set('genres', genres.join(','))
+      if (seed) p.set('seed', String(seed))
+      if (skip.length) p.set('skip', skip.slice(-400).join(','))
+      return api<{ items: MovieCard[] }>(`/recommendations/onboarding?${p}`)
+    },
     staleTime: STATIC,
     placeholderData: (prev) => prev,
   })

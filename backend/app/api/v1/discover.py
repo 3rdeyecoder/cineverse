@@ -118,12 +118,16 @@ def recommendations(user: CurrentUser, db: DB, m: Models,
 
 @router.get("/recommendations/onboarding")
 def onboarding(db: DB, m: Models, user: OptionalUser, genres: str | None = None,
-               limit: int = Query(24, ge=6, le=60)):
+               limit: int = Query(24, ge=6, le=60), seed: int = Query(0, ge=0),
+               skip: str | None = Query(None, max_length=8000)):
     """Well-known films spread across the discovered clusters, for quick first ratings.
 
     Signed-in users never see films they already rated, liked, disliked or dismissed, so the
     list keeps refilling as they rate.  Every fourth pick is a recent release (by TMDB votes)
-    when the catalogue has them, and confirmed stand-up specials are left out."""
+    when the catalogue has them, and confirmed stand-up specials are left out.
+
+    ``seed`` > 0 shuffles the picks (a fresh mix of still well-known films); ``skip`` is a
+    comma-separated list of movie ids the user marked "haven't seen", left out of this batch."""
     b = m.bundle
     cat = b.catalog
     counts = cat["rating_count"].to_numpy()
@@ -132,6 +136,10 @@ def onboarding(db: DB, m: Models, user: OptionalUser, genres: str | None = None,
     if user:
         prof = load_profile(db, user.id, exclude_watchlist=False)
         seen = set(prof.ratings) | prof.liked | prof.disliked | prof.favorites | prof.exclude
+    if skip:
+        ids = {int(x) for x in skip.split(",") if x.strip().isdigit()}
+        idx = b.index_of()
+        seen |= {idx[i] for i in ids if i in idx}
     standup = (getattr(b, "formats", None) or {}).get("standup")
 
     def ok(i: int) -> bool:
@@ -143,11 +151,19 @@ def onboarding(db: DB, m: Models, user: OptionalUser, genres: str | None = None,
         i = int(i)
         if ok(i):
             buckets.setdefault(int(b.clusters["cluster_of"][i]), []).append(i)
+    rng = np.random.default_rng(seed) if seed else None
+    if rng is not None:
+        # keep popularity in play: shuffle within each cluster, but in popularity tiers of 40
+        for c, items in buckets.items():
+            buckets[c] = [i for k in range(0, len(items), 40)
+                          for i in rng.permutation(items[k:k + 40]).tolist()]
     recent: list[int] = []
     if "content_only" in cat and "tmdb_vote_count" in cat:
         co = np.where(cat["content_only"].to_numpy())[0]
         votes = np.nan_to_num(cat["tmdb_vote_count"].astype("float").to_numpy())
         recent = [int(i) for i in co[np.argsort(-votes[co])] if ok(int(i))]
+        if rng is not None:
+            recent = [i for k in range(0, len(recent), 20) for i in rng.permutation(recent[k:k + 20]).tolist()]
     picks: list[int] = []
     while len(picks) < limit and (any(buckets.values()) or recent):
         for c in sorted(buckets):
